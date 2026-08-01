@@ -1,6 +1,9 @@
 # 🌐 AWS IoT Projects Collection
 
-Welcome to the **AWS IoT Projects Collection**! This repository serves as a portfolio of real-world Internet of Things (IoT) cloud architectures. It demonstrates how to securely ingest, process, store, and act upon real-time telemetry and sensor data from edge devices (like Raspberry Pi, ESP32, or drones) using Amazon Web Services (AWS).
+[![CI Data Pipeline](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+Welcome to the **AWS IoT Projects Collection**! This repository serves as a production-grade portfolio of real-world Internet of Things (IoT) cloud architectures. It demonstrates how to securely ingest, stream, process, store, and alert on real-time telemetry and sensor data from edge devices (like Raspberry Pi, drones, or ESP32) using Amazon Web Services (AWS) and modern DevOps practices.
 
 ---
 
@@ -9,31 +12,31 @@ Welcome to the **AWS IoT Projects Collection**! This repository serves as a port
 This repository contains two complete end-to-end IoT cloud pipelines:
 
 ### 1. 🚨 [IoT Anomaly Detection System](./projects/iot-anomaly-detection)
-An intelligent monitoring system that analyzes live sensor data and triggers instant alerts when values exceed safe thresholds.
+An intelligent environmental monitoring system that processes incoming sensor telemetry and triggers instant alerts when values exceed safe thresholds.
 
 *   **Data Source:** Environmental sensors (Temperature, Humidity, Pressure).
 *   **Architecture:** AWS IoT Core → AWS Lambda → DynamoDB & SNS.
 *   **Key Feature:** Real-time anomaly detection with automated Email/SMS alerting.
+*   **Terraform IaC:** [`projects/iot-anomaly-detection/infrastructure/terraform/`](./projects/iot-anomaly-detection/infrastructure/terraform/)
 
 ### 2. 🚁 [Drone Telemetry Data Pipeline](./projects/drone-telemetry-pipeline)
-A high-throughput data streaming pipeline designed to handle live drone flight telemetry for monitoring and visualization.
+A high-throughput telemetry ingestion pipeline built to buffer and process streaming data from a drone flight simulation.
 
-*   **Data Source:** Drone telemetry (GPS, Altitude, Speed, Battery, Flight Mode).
+*   **Data Source:** Flight telemetry (GPS, Altitude, Speed, Battery, Flight Mode).
 *   **Architecture:** AWS IoT Core → Kinesis Data Streams → AWS Lambda → Amazon S3.
-*   **Key Feature:** Streaming data ingestion and storage for visualization via AWS QuickSight.
+*   **Key Feature:** High-speed streaming data ingestion, S3 partitioning, and visualization-ready storage.
+*   **Terraform IaC:** [`projects/drone-telemetry-pipeline/infrastructure/terraform/`](./projects/drone-telemetry-pipeline/infrastructure/terraform/)
 
 ---
 
-## 🛠️ Common Technologies & AWS Services
+## 🛠️ DevOps & Software Engineering Standards
 
-Both projects leverage industry-standard protocols and cloud services to ensure scalability, security, and low latency:
-
-*   **Protocols:** MQTT (Message Queuing Telemetry Transport) over TLS.
-*   **Edge/Simulation:** Python-based device simulators (can be adapted for Raspberry Pi or microcontrollers).
-*   **Data Ingestion:** AWS IoT Core, Amazon Kinesis.
-*   **Compute:** AWS Lambda (Serverless processing).
-*   **Storage:** Amazon DynamoDB (NoSQL), Amazon S3 (Object Storage).
-*   **Notifications & Monitoring:** Amazon SNS, Amazon CloudWatch.
+This project has been updated with modern DevOps standards:
+*   **Infrastructure as Code (IaC):** Complete Terraform configurations to provision all AWS resources automatically.
+*   **Containerization:** Multi-platform Dockerfiles for simulators and a root `docker-compose.yml` for unified local testing.
+*   **CI/CD Pipeline:** GitHub Actions workflow (`ci.yml`) performing automated code formatting, linting, type-checking, and unit tests.
+*   **Quality Assurance:** Code formatting via `black` and `isort`, linting via `flake8`, type-checking via `mypy`, and unit testing with mocked AWS integrations using `unittest` and `unittest.mock`.
+*   **Robust Simulators:** Upgraded with structured logging, configuration via environment variables, type safety, and exponential backoff MQTT reconnection logic.
 
 ---
 
@@ -41,30 +44,80 @@ Both projects leverage industry-standard protocols and cloud services to ensure 
 
 ```text
 iot-projects/
-│
-└── projects/
-    ├── iot-anomaly-detection/     # Anomaly detection & alerting pipeline
-    │   ├── device-simulator/      # Python MQTT sensor simulator
-    │   ├── lambda/                # Processing logic
-    │   ├── infrastructure/        # AWS setup guides
-    │   └── docs/                  # Architecture diagrams
-    │
-    └── drone-telemetry-pipeline/  # High-throughput data streaming pipeline
-        ├── device-simulator/      # Python MQTT drone simulator
-        ├── lambda/                # Stream processing logic
-        ├── infrastructure/        # AWS setup guides
-        └── docs/                  # Architecture diagrams
+├── .github/workflows/
+│   └── ci.yml                     # GitHub Actions CI pipeline
+├── projects/
+│   ├── iot-anomaly-detection/     # Anomaly detection pipeline
+│   │   ├── device-simulator/      # Publisher simulator (Docker, config, tests)
+│   │   ├── lambda/                # Alert & processing logic (lambda, tests)
+│   │   └── infrastructure/        # Manual setup and Terraform IaC
+│   │
+│   └── drone-telemetry-pipeline/  # Drone telemetry pipeline
+│       ├── device-simulator/      # Drone simulator (Docker, config, tests)
+│       ├── lambda/                # Processing logic (lambda, tests)
+│       └── infrastructure/        # Manual setup and Terraform IaC
+├── docker-compose.yml             # Local multi-simulator runner
+├── pyproject.toml                 # Quality tool configurations (black, isort, mypy)
+└── .flake8                        # Linter configurations
 ```
 
 ---
 
-## 🚀 How to Use
+## 🚀 Quick Start & Local Execution
 
-Each project is self-contained with its own specific setup instructions, AWS infrastructure guide, and device simulators. 
+### 1. Run Simulators via Docker Compose
 
-To get started, navigate to the specific project folder and follow its `README.md`:
-*   [Setup IoT Anomaly Detection](./projects/iot-anomaly-detection/README.md)
-*   [Setup Drone Telemetry Pipeline](./projects/drone-telemetry-pipeline/README.md)
+Both publishers can be built and run concurrently using Docker.
+
+```bash
+# Clone the repository
+git clone https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection.git
+cd Drone-telementry-and-IoT-anomality-detection
+
+# Provide AWS certificates inside:
+# - projects/iot-anomaly-detection/device-simulator/certs/
+# - projects/drone-telemetry-pipeline/device-simulator/certs/
+
+# Run the publishers
+docker compose up --build
+```
+
+### 2. Run Local Quality Assurance Checks
+
+You can run local unit tests, formatters, and type checkers using python:
+
+```bash
+# Install development dependencies
+pip install black flake8 isort mypy pytest paho-mqtt boto3 python-dotenv
+
+# Run all unit tests
+python -m unittest discover -s projects -p "test_*.py"
+
+# Run styling/formatting checks
+black --check .
+isort --check-only .
+flake8 .
+mypy projects/
+```
+
+### 3. Provisioning AWS Resources with Terraform
+
+Navigate to the terraform directory of the desired project:
+
+```bash
+cd projects/iot-anomaly-detection/infrastructure/terraform/
+# or cd projects/drone-telemetry-pipeline/infrastructure/terraform/
+
+# Initialize and validate
+terraform init
+terraform validate
+
+# Review the execution plan
+terraform plan
+
+# Apply changes to deploy
+terraform apply
+```
 
 ---
 
@@ -72,8 +125,9 @@ To get started, navigate to the specific project folder and follow its `README.m
 
 **Melvin Chacko Jose**
 *   **Email:** melvinjose025@gmail.com
+*   **GitHub:** [github.com/MelvinjoseC](https://github.com/MelvinjoseC)
 
 ---
 
 ## 📄 License
-This repository is licensed under the MIT License.
+This repository is licensed under the MIT License - see the LICENSE file for details.
