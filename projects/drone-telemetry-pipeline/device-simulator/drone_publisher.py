@@ -18,10 +18,19 @@ import ssl
 import math
 import random
 import datetime
+import logging
 from dotenv import load_dotenv
 
 # Load environment variables from .env file if present
 load_dotenv()
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S"
+)
+logger = logging.getLogger("DronePublisher")
 
 import paho.mqtt.client as mqtt
 from config import (
@@ -78,7 +87,7 @@ class DroneSimulator:
             self.altitude = 0
             self.speed    = 0
             self.flight_mode = "TAKEOFF"
-            print("\n🔄 New flight cycle started!\n")
+            logger.info("New flight cycle started")
 
         # ── Battery drain ─────────────────────────
         if self.flight_mode != "TAKEOFF":
@@ -100,15 +109,15 @@ class DroneSimulator:
 # ── MQTT Callbacks ────────────────────────────────
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
-        print("✅ Connected to AWS IoT Core!")
+        logger.info("Connected to AWS IoT Core successfully")
     else:
-        print(f"❌ Connection failed. Code: {rc}")
+        logger.error("Connection failed with code: %d", rc)
 
 def on_publish(client, userdata, mid):
     pass  # silent on publish
 
 def on_disconnect(client, userdata, rc):
-    print(f"⚠️  Disconnected (rc={rc})")
+    logger.warning("Disconnected from AWS IoT Core (rc=%d)", rc)
 
 # ── Setup MQTT ────────────────────────────────────
 def setup_mqtt():
@@ -126,18 +135,15 @@ def setup_mqtt():
 
 # ── Main ──────────────────────────────────────────
 def main():
-    print("🚁 Drone Telemetry Publisher Starting...")
-    print(f"   Drone ID : {DRONE_ID}")
-    print(f"   Endpoint : {AWS_IOT_ENDPOINT}")
-    print(f"   Topic    : {MQTT_TOPIC}")
-    print(f"   Interval : {SEND_INTERVAL}s")
-    print("─" * 50)
+    logger.info("Drone Telemetry Publisher Starting...")
+    logger.info("Configuration: DroneID=%s, Endpoint=%s, Topic=%s, Interval=%ds", 
+                DRONE_ID, AWS_IOT_ENDPOINT, MQTT_TOPIC, SEND_INTERVAL)
 
     drone  = DroneSimulator()
     client = setup_mqtt()
 
     try:
-        print("🔌 Connecting to AWS IoT Core...")
+        logger.info("Connecting to AWS IoT Core...")
         client.connect(AWS_IOT_ENDPOINT, port=8883, keepalive=60)
         client.loop_start()
 
@@ -146,23 +152,17 @@ def main():
             payload_json = json.dumps(telemetry)
             client.publish(MQTT_TOPIC, payload_json, qos=1)
 
-            # ── Console display ───────────────────
-            print(f"📡 [{telemetry['timestamp']}] Mode: {telemetry['flight_mode']}")
-            print(f"   📍 GPS      : {telemetry['latitude']}, {telemetry['longitude']}")
-            print(f"   ↕️  Altitude : {telemetry['altitude_m']} m")
-            print(f"   💨 Speed    : {telemetry['speed_kmh']} km/h")
-            print(f"   🧭 Heading  : {telemetry['heading_deg']}°")
-            print(f"   🔋 Battery  : {telemetry['battery_pct']}%")
-            print(f"   📤 Sent to  : {MQTT_TOPIC}")
-            print("─" * 50)
+            logger.info("Published telemetry: Mode=%s, GPS=%.6f,%.6f, Alt=%.2fm, Battery=%.1f%%", 
+                        telemetry['flight_mode'], telemetry['latitude'], telemetry['longitude'], 
+                        telemetry['altitude_m'], telemetry['battery_pct'])
 
             time.sleep(SEND_INTERVAL)
 
     except KeyboardInterrupt:
-        print("\n🛑 Stopping drone publisher...")
+        logger.info("Stopping drone publisher...")
         client.loop_stop()
         client.disconnect()
-        print("✅ Disconnected cleanly.")
+        logger.info("Disconnected cleanly.")
 
 if __name__ == "__main__":
     main()
