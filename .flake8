@@ -1,0 +1,13 @@
+[flake8]
+max-line-length = 100
+exclude = 
+    .git,
+    __pycache__,
+    build,
+    dist,
+    .venv,
+    venv,
+    env
+max-complexity = 15
+ignore = E203, W503, E221, E241
+select = B,C,E,F,W,T4,B9
