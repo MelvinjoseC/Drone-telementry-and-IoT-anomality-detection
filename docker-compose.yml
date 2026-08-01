@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  sensor-publisher:
+    build:
+      context: ./projects/iot-anomaly-detection/device-simulator
+      dockerfile: Dockerfile
+    container_name: sensor-publisher
+    restart: on-failure
+    volumes:
+      - ./projects/iot-anomaly-detection/device-simulator/certs:/app/certs:ro
+    env_file:
+      - ./projects/iot-anomaly-detection/device-simulator/.env
+    # Fallback to check if .env is missing to prevent startup errors if not configured
+    environment:
+      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-YOUR_ENDPOINT.iot.us-east-1.amazonaws.com}
+      - DEVICE_NAME=${DEVICE_NAME:-RaspberryPi-Sensor-01}
+
+  drone-publisher:
+    build:
+      context: ./projects/drone-telemetry-pipeline/device-simulator
+      dockerfile: Dockerfile
+    container_name: drone-publisher
+    restart: on-failure
+    volumes:
+      - ./projects/drone-telemetry-pipeline/device-simulator/certs:/app/certs:ro
+    env_file:
+      - ./projects/drone-telemetry-pipeline/device-simulator/.env
+    # Fallback env configs
+    environment:
+      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-YOUR_ENDPOINT.iot.us-east-1.amazonaws.com}
+      - DRONE_ID=${DRONE_ID:-DRONE-001}
