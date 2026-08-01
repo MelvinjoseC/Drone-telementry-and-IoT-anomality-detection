@@ -143,8 +143,21 @@ def main():
     client = setup_mqtt()
 
     try:
-        logger.info("Connecting to AWS IoT Core...")
-        client.connect(AWS_IOT_ENDPOINT, port=8883, keepalive=60)
+        # Robust initial connection retry logic
+        connected = False
+        delay = 1
+        max_delay = 60
+        
+        while not connected:
+            try:
+                logger.info("Connecting to AWS IoT Core at %s:8883...", AWS_IOT_ENDPOINT)
+                client.connect(AWS_IOT_ENDPOINT, port=8883, keepalive=60)
+                connected = True
+            except Exception as e:
+                logger.error("Initial connection failed: %s. Retrying in %ds...", e, delay)
+                time.sleep(delay)
+                delay = min(delay * 2, max_delay)
+
         client.loop_start()
 
         while True:
