@@ -18,6 +18,11 @@ import ssl
 import math
 import random
 import datetime
+from dotenv import load_dotenv
+
+# Load environment variables from .env file if present
+load_dotenv()
+
 import paho.mqtt.client as mqtt
 from config import (
     AWS_IOT_ENDPOINT, MQTT_TOPIC, DRONE_ID,
