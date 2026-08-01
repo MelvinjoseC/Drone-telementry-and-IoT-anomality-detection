@@ -17,6 +17,7 @@ import ssl
 import random
 import datetime
 import logging
+from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
 # Load environment variables from .env file if present
@@ -45,12 +46,15 @@ if USE_REAL_SENSOR:
     SENSOR_PIN = 17
 
 # ── Sensor reading ────────────────────────────────
-def read_sensors():
+def read_sensors() -> Optional[Dict[str, Any]]:
     """
     Read from real hardware OR simulate data.
     Every ~10th reading injects an anomaly to test alerts.
+    
+    Returns:
+        Optional[Dict[str, Any]]: Sensor reading payload or None if reading failed.
     """
-    tick = getattr(read_sensors, "tick", 0) + 1
+    tick: int = getattr(read_sensors, "tick", 0) + 1
     read_sensors.tick = tick
 
     if USE_REAL_SENSOR:
@@ -89,17 +93,25 @@ def read_sensors():
     }
 
 # ── MQTT Callbacks ────────────────────────────────
-def on_connect(client, userdata, flags, rc):
+def on_connect(client: mqtt.Client, userdata: Any, flags: Dict[str, Any], rc: int) -> None:
+    """Callback triggered when client connects to AWS IoT Core."""
     if rc == 0:
         logger.info("Connected to AWS IoT Core successfully")
     else:
         logger.error("Connection failed with code: %d", rc)
 
-def on_disconnect(client, userdata, rc):
+def on_disconnect(client: mqtt.Client, userdata: Any, rc: int) -> None:
+    """Callback triggered when client disconnects from AWS IoT Core."""
     logger.warning("Disconnected from AWS IoT Core (rc=%d)", rc)
 
 # ── Setup MQTT ────────────────────────────────────
-def setup_mqtt():
+def setup_mqtt() -> mqtt.Client:
+    """
+    Configure Paho MQTT client with certificates for mutual authentication TLS.
+    
+    Returns:
+        mqtt.Client: Initialized and configured MQTT client.
+    """
     client = mqtt.Client(client_id=DEVICE_NAME)
     client.on_connect    = on_connect
     client.on_disconnect = on_disconnect

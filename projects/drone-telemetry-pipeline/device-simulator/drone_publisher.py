@@ -19,6 +19,7 @@ import math
 import random
 import datetime
 import logging
+from typing import Any, Dict
 from dotenv import load_dotenv
 
 # Load environment variables from .env file if present
@@ -41,18 +42,24 @@ from config import (
 
 # ── Flight simulation state ───────────────────────
 class DroneSimulator:
-    def __init__(self):
-        self.lat        = START_LAT
-        self.lon        = START_LON
-        self.altitude   = 0.0          # meters
-        self.speed      = 0.0          # km/h
-        self.heading    = 0.0          # degrees
-        self.battery    = 100          # percentage
-        self.flight_mode = "TAKEOFF"
-        self.tick       = 0
+    def __init__(self) -> None:
+        """Initialize simulator state with default values."""
+        self.lat: float = START_LAT
+        self.lon: float = START_LON
+        self.altitude: float = 0.0          # meters
+        self.speed: float = 0.0          # km/h
+        self.heading: float = 0.0          # degrees
+        self.battery: float = 100.0          # percentage
+        self.flight_mode: str = "TAKEOFF"
+        self.tick: int = 0
 
-    def update(self):
-        """Simulate realistic drone flight parameters."""
+    def update(self) -> Dict[str, Any]:
+        """
+        Simulate realistic drone flight parameters for each tick.
+        
+        Returns:
+            Dict[str, Any]: Telemetry payload dictionary.
+        """
         self.tick += 1
 
         # ── Flight phases ─────────────────────────
@@ -107,20 +114,29 @@ class DroneSimulator:
         }
 
 # ── MQTT Callbacks ────────────────────────────────
-def on_connect(client, userdata, flags, rc):
+def on_connect(client: mqtt.Client, userdata: Any, flags: Dict[str, Any], rc: int) -> None:
+    """Callback triggered when client connects to AWS IoT Core."""
     if rc == 0:
         logger.info("Connected to AWS IoT Core successfully")
     else:
         logger.error("Connection failed with code: %d", rc)
 
-def on_publish(client, userdata, mid):
+def on_publish(client: mqtt.Client, userdata: Any, mid: int) -> None:
+    """Callback triggered when message is published."""
     pass  # silent on publish
 
-def on_disconnect(client, userdata, rc):
+def on_disconnect(client: mqtt.Client, userdata: Any, rc: int) -> None:
+    """Callback triggered when client disconnects from AWS IoT Core."""
     logger.warning("Disconnected from AWS IoT Core (rc=%d)", rc)
 
 # ── Setup MQTT ────────────────────────────────────
-def setup_mqtt():
+def setup_mqtt() -> mqtt.Client:
+    """
+    Configure Paho MQTT client with certificates for mutual authentication TLS.
+    
+    Returns:
+        mqtt.Client: Initialized and configured MQTT client.
+    """
     client = mqtt.Client(client_id=DRONE_ID)
     client.on_connect    = on_connect
     client.on_publish    = on_publish
