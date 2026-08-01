@@ -16,10 +16,19 @@ import time
 import ssl
 import random
 import datetime
+import logging
 from dotenv import load_dotenv
 
 # Load environment variables from .env file if present
 load_dotenv()
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S"
+)
+logger = logging.getLogger("SensorPublisher")
 
 import paho.mqtt.client as mqtt
 from config import (
@@ -60,13 +69,13 @@ def read_sensors():
         anomaly_type = random.choice(["high_temp", "low_humi", "high_press"])
         if anomaly_type == "high_temp":
             temperature = round(random.uniform(42, 50), 2)
-            print("⚠️  [ANOMALY INJECTED] High temperature!")
+            logger.warning("Anomaly injected: High temperature")
         elif anomaly_type == "low_humi":
             humidity = round(random.uniform(5, 12), 2)
-            print("⚠️  [ANOMALY INJECTED] Low humidity!")
+            logger.warning("Anomaly injected: Low humidity")
         else:
             pressure = round(random.uniform(1085, 1100), 2)
-            print("⚠️  [ANOMALY INJECTED] High pressure!")
+            logger.warning("Anomaly injected: High pressure")
 
     return {
         "device_id"  : DEVICE_NAME,
@@ -82,12 +91,12 @@ def read_sensors():
 # ── MQTT Callbacks ────────────────────────────────
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
-        print("✅ Connected to AWS IoT Core!")
+        logger.info("Connected to AWS IoT Core successfully")
     else:
-        print(f"❌ Connection failed. Code: {rc}")
+        logger.error("Connection failed with code: %d", rc)
 
 def on_disconnect(client, userdata, rc):
-    print(f"⚠️  Disconnected (rc={rc})")
+    logger.warning("Disconnected from AWS IoT Core (rc=%d)", rc)
 
 # ── Setup MQTT ────────────────────────────────────
 def setup_mqtt():
@@ -104,45 +113,38 @@ def setup_mqtt():
 
 # ── Main ──────────────────────────────────────────
 def main():
-    print("🔬 IoT Anomaly Detection Publisher Starting...")
-    print(f"   Device   : {DEVICE_NAME}")
-    print(f"   Endpoint : {AWS_IOT_ENDPOINT}")
-    print(f"   Topic    : {MQTT_TOPIC}")
-    print(f"   Interval : {SEND_INTERVAL}s")
-    print(f"   Mode     : {'Real Sensor' if USE_REAL_SENSOR else 'Simulation'}")
-    print("─" * 50)
+    logger.info("IoT Anomaly Detection Publisher Starting...")
+    logger.info("Configuration: Device=%s, Endpoint=%s, Topic=%s, Interval=%ds, Mode=%s", 
+                DEVICE_NAME, AWS_IOT_ENDPOINT, MQTT_TOPIC, SEND_INTERVAL, 
+                'Real Sensor' if USE_REAL_SENSOR else 'Simulation')
 
     client = setup_mqtt()
 
     try:
-        print("🔌 Connecting to AWS IoT Core...")
+        logger.info("Connecting to AWS IoT Core...")
         client.connect(AWS_IOT_ENDPOINT, port=8883, keepalive=60)
         client.loop_start()
 
         while True:
             data = read_sensors()
             if data is None:
-                print("⚠️  Sensor read failed, skipping...")
+                logger.warning("Sensor read failed, skipping reading")
                 time.sleep(SEND_INTERVAL)
                 continue
 
             payload_json = json.dumps(data)
             client.publish(MQTT_TOPIC, payload_json, qos=1)
 
-            print(f"📊 [{data['timestamp']}]")
-            print(f"   🌡️  Temperature : {data['temperature']}°C")
-            print(f"   💧 Humidity    : {data['humidity']}%")
-            print(f"   🔵 Pressure    : {data['pressure']} hPa")
-            print(f"   📤 Published to: {MQTT_TOPIC}")
-            print("─" * 50)
+            logger.info("Published reading: Temp=%.2f°C, Humi=%.2f%%, Press=%.2f hPa on topic %s", 
+                        data['temperature'], data['humidity'], data['pressure'], MQTT_TOPIC)
 
             time.sleep(SEND_INTERVAL)
 
     except KeyboardInterrupt:
-        print("\n🛑 Stopping publisher...")
+        logger.info("Stopping publisher...")
         client.loop_stop()
         client.disconnect()
-        print("✅ Disconnected cleanly.")
+        logger.info("Disconnected cleanly.")
 
 if __name__ == "__main__":
     main()
