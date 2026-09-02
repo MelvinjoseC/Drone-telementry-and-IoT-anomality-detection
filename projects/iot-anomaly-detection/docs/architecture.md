@@ -1,85 +1,77 @@
-# 📐 Architecture — IoT Anomaly Detection System
+# 🚨 IoT Environmental Anomaly Detection Architecture
 
-## Data Flow
+## 1. System Overview
 
-```
-┌──────────────────────────┐
-│  ESP32 / Raspberry Pi     │
-│                           │
-│  Reads every 5 seconds:   │
-│  • Temperature (°C)       │
-│  • Humidity (%)           │
-│  • Pressure (hPa)         │
-└────────────┬─────────────┘
-             │ MQTT over TLS
-             │ Topic: sensors/environment
-             ▼
-┌──────────────────────────┐
-│  AWS IoT Core             │
-│  • X.509 auth             │
-│  • IoT Rule fires         │
-│    on every message       │
-└────────────┬─────────────┘
-             │ Invoke Lambda directly
-             ▼
-┌──────────────────────────┐
-│  AWS Lambda               │
-│  IoTAnomalyDetector       │
-│                           │
-│  For each reading:        │
-│  1. Validate fields       │
-│  2. Check thresholds:     │
-│     Temp: 10–40°C         │
-│     Humi: 15–90%          │
-│     Pres: 950–1080 hPa    │
-│  3. If anomaly → SNS      │
-│  4. Always → DynamoDB     │
-└──────┬──────────┬────────┘
-       │          │
-       │ anomaly  │ always
-       ▼          ▼
-┌──────────┐  ┌──────────────────┐
-│ AWS SNS  │  │  AWS DynamoDB     │
-│          │  │  SensorReadings   │
-│ Sends:   │  │                   │
-│ 📧 Email │  │  Stores:          │
-│ 📱 SMS   │  │  • All readings   │
-└──────────┘  │  • is_anomaly flag│
-              │  • anomaly_types  │
-              │  • alert_sent     │
-              └──────────────────┘
+The **IoT Anomaly Detection System** is an event-driven industrial IoT architecture that performs real-time multi-tier statistical and rate-of-change anomaly detection on high-frequency environmental sensor streams, persisting telemetry into DynamoDB and broadcasting alerts via SNS and WebSockets.
 
-     ↕ monitors
-┌──────────────────────────┐
-│  AWS CloudWatch           │
-│  • Lambda error rate      │
-│  • Invocation count       │
-│  • Alarm if errors > 5    │
-└──────────────────────────┘
+```mermaid
+graph TD
+    subgraph Edge Sensor Layer
+        S1[🌡️ Sensor Node 1 - Raspberry Pi / DHT22] -->|mTLS MQTT 8883| IOT[🌐 AWS IoT Core]
+        S2[🌡️ Sensor Node 2 - Industrial Gauge] -->|mTLS MQTT 8883| IOT
+    end
+
+    subgraph Event-Driven Ingestion
+        IOT -->|Topic: 'sensors/environment'| RULE[⚙️ AWS IoT Topic Rule]
+        RULE --> LAMBDA[⚡ Anomaly Detection Lambda]
+        RULE -.->|Error Fallback| DLQ[📬 SQS Dead Letter Queue]
+    end
+
+    subgraph Multi-Tier Anomaly Intelligence
+        LAMBDA --> TIER1[1. Static Threshold Engine]
+        LAMBDA --> TIER2[2. Rolling Z-Score Statistical Filter]
+        LAMBDA --> TIER3[3. Rate-of-Change Surge Detector]
+        LAMBDA --> TIER4[4. EWMA Baseline Drift Tracker]
+    end
+
+    subgraph Storage & Alert Dispatch
+        LAMBDA -->|All Readings + Metadata| DDB[(📦 DynamoDB Table - KMS + PITR)]
+        TIER1 & TIER2 & TIER3 & TIER4 -->|Critical Anomaly Detected| SNS[📣 Amazon SNS Topic - Encrypted]
+        SNS --> EMAIL[📧 Operations Email / SMS Alert]
+        DDB --> API[🚀 FastAPI Telemetry Gateway]
+        API --> DASH[🖥️ Streamlit Mission Control UI]
+    end
 ```
 
-## Anomaly Detection Logic
+---
 
-```python
-# Simple threshold-based detection
-if temperature > 40 or temperature < 10:
-    → ANOMALY: HIGH/LOW TEMPERATURE
+## 2. Multi-Tier Anomaly Detection Methodology
 
-if humidity > 90 or humidity < 15:
-    → ANOMALY: HIGH/LOW HUMIDITY
+### Tier 1: Static Safety Limit Checking
+Evaluates absolute physical safety boundaries:
+- **Temperature**: Warning: 10°C – 40°C | Critical: < 0°C or > 50°C
+- **Humidity**: Warning: 15% – 90% | Critical: < 5% or > 95%
+- **Pressure**: Warning: 950 hPa – 1080 hPa | Critical: < 900 hPa or > 1120 hPa
 
-if pressure > 1080 or pressure < 950:
-    → ANOMALY: HIGH/LOW PRESSURE
-```
+### Tier 2: Rolling Statistical Z-Score Detection
+Computes dynamic running mean $\mu$ and standard deviation $\sigma$ over a sliding window of $N=30$ observations:
+$$Z = \frac{|x - \mu|}{\sigma}$$
+- If $Z \ge 3.0$, a statistical outlier alarm is raised.
+- If $Z \ge 4.0$, severity escalates to **CRITICAL**.
 
-## Why This Matters in Production
+### Tier 3: Rate-of-Change (Surge) Analysis
+Calculates the first derivative with respect to time $\frac{\Delta x}{\Delta t}$:
+- Detects physical containment ruptures, electrical spikes, or hardware failures when the parameter delta between consecutive samples exceeds physical feasibility limits (e.g. $\Delta \text{Temp} > 15^\circ\text{C/step}$).
 
-Real-world uses of this exact pattern:
-- Factory floor temperature monitoring
-- Cold chain logistics (medicines/food)
-- Server room environment monitoring
-- Industrial equipment health monitoring
-- Drone/UAV environmental sensing
+### Tier 4: Exponentially Weighted Moving Average (EWMA) Drift
+Tracks subtle degradation and calibration drift:
+$$\text{EWMA}_t = \alpha \cdot x_t + (1 - \alpha) \cdot \text{EWMA}_{t-1}$$
+Alarms when long-term baseline departs by $> 15^\circ\text{C}$ from initial calibrated operational state.
 
-This pattern — IoT → Lambda → SNS alert — is used by
-companies like Amazon warehouses, hospitals, and data centers.
+---
+
+## 3. Telemetry Payload & Database Schema
+
+### DynamoDB Table Schema (`SensorReadings`)
+- **Partition Key (HASH)**: `device_id` (String)
+- **Sort Key (RANGE)**: `timestamp` (String, ISO 8601 UTC)
+- **Attributes**:
+  - `temperature`: Decimal
+  - `humidity`: Decimal
+  - `pressure`: Decimal
+  - `is_anomaly`: Boolean
+  - `anomaly_count`: Number
+  - `anomaly_types`: List[String]
+  - `alert_sent`: Boolean
+  - `stored_at`: String (ISO 8601 UTC)
+  - `ttl_expiry`: Number (Unix epoch for auto-expiry)
