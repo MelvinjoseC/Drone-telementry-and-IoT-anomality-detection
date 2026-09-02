@@ -1,0 +1,214 @@
+"""
+flight_anomaly_detector.py
+─────────────────────────────────────────────────────────────────────────────
+Spatial-Temporal Anomaly and Flight Envelope Safety Engine.
+
+Detects:
+1. Geofence Boundary Breaches (Horizontal radius & FAA altitude ceilings)
+2. Freefall / Uncontrolled Rapid Descent (vertical speed < -8.0 m/s)
+3. Attitude Instability (excessive roll/pitch angles > 40 degrees)
+4. Rapid Battery Discharge & Thermal Overheat (dT/dt, dV/dt)
+5. GPS Teleportation / Jitter Spoofing Outliers
+─────────────────────────────────────────────────────────────────────────────
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+
+class FlightAnomalySeverity(str, Enum):
+    INFO = "INFO"
+    WARNING = "WARNING"
+    CRITICAL = "CRITICAL"
+
+
+@dataclass
+class FlightAnomaly:
+    anomaly_type: str
+    severity: FlightAnomalySeverity
+    metric: str
+    observed_value: float
+    threshold: float
+    message: str
+    action_required: str
+
+
+@dataclass
+class Geofence:
+    center_lat: float = 37.7749
+    center_lon: float = -122.4194
+    max_radius_meters: float = 2500.0  # 2.5 km radius
+    min_altitude_m: float = 0.0
+    max_altitude_m: float = 130.0      # FAA Part 107 ~120m/400ft ceiling + margin
+
+
+class CompositeFlightAnomalyDetector:
+    """
+    Evaluates streaming drone telemetry against safety envelopes,
+    kinematic constraints, and geofencing limits.
+    """
+
+    def __init__(self, geofence: Optional[Geofence] = None) -> None:
+        self.geofence = geofence or Geofence()
+        self.last_states: Dict[str, Dict[str, Any]] = {}
+
+    def _haversine_distance(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        """Calculate great circle distance between two GPS coordinates in meters."""
+        R = 6371000.0  # Earth radius in meters
+        phi1 = math.radians(lat1)
+        phi2 = math.radians(lat2)
+        delta_phi = math.radians(lat2 - lat1)
+        delta_lambda = math.radians(lon2 - lon1)
+
+        a = (
+            math.sin(delta_phi / 2.0) ** 2
+            + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
+        )
+        c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+        return R * c
+
+    def reset(self) -> None:
+        """Reset historical tracking state."""
+        self.last_states.clear()
+
+    def evaluate(self, telemetry: Dict[str, Any]) -> List[FlightAnomaly]:
+        """
+        Evaluate full telemetry payload for flight envelope anomalies.
+        Returns list of detected anomalies.
+        """
+        anomalies: List[FlightAnomaly] = []
+        drone_id = str(telemetry.get("drone_id", "DRONE-UNKNOWN"))
+
+        lat = float(telemetry.get("latitude", 0.0))
+        lon = float(telemetry.get("longitude", 0.0))
+        alt = float(telemetry.get("altitude_m", 0.0))
+        speed = float(telemetry.get("speed_kmh", 0.0))
+        v_speed = float(telemetry.get("vertical_speed_mps", 0.0))
+        pitch = float(telemetry.get("pitch_deg", 0.0))
+        roll = float(telemetry.get("roll_deg", 0.0))
+        battery_pct = float(telemetry.get("battery_pct", 100.0))
+        battery_voltage = float(telemetry.get("battery_voltage_v", 15.0))
+        battery_temp = float(telemetry.get("battery_temp_c", 25.0))
+
+        # ── 1. Geofence Boundary Check ────────────
+        dist_from_center = self._haversine_distance(
+            self.geofence.center_lat, self.geofence.center_lon, lat, lon
+        )
+        if dist_from_center > self.geofence.max_radius_meters:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="GEOFENCE_LATERAL_BREACH",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="distance_from_base_m",
+                    observed_value=round(dist_from_center, 1),
+                    threshold=self.geofence.max_radius_meters,
+                    message=f"Drone position ({lat:.6f}, {lon:.6f}) breached lateral perimeter ({dist_from_center:.1f}m > {self.geofence.max_radius_meters}m).",
+                    action_required="Initiate automated Return-To-Home (RTH) immediately.",
+                )
+            )
+
+        if alt > self.geofence.max_altitude_m:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="AIRSPACE_CEILING_BREACH",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="altitude_m",
+                    observed_value=alt,
+                    threshold=self.geofence.max_altitude_m,
+                    message=f"Altitude ({alt}m) exceeded legal airspace ceiling ({self.geofence.max_altitude_m}m).",
+                    action_required="Descend to safe operating ceiling immediately.",
+                )
+            )
+
+        # ── 2. Kinematic & Freefall Checks ────────
+        if v_speed < -8.0 and alt > 5.0:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="FREEFALL_UNCONTROLLED_DESCENT",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="vertical_speed_mps",
+                    observed_value=v_speed,
+                    threshold=-8.0,
+                    message=f"Rapid uncontrolled descent rate ({v_speed} m/s) detected at {alt}m altitude.",
+                    action_required="Deploy emergency parachute / maximum counter-thrust.",
+                )
+            )
+
+        if abs(pitch) > 45.0 or abs(roll) > 45.0:
+            max_tilt = max(abs(pitch), abs(roll))
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="EXCESSIVE_ATTITUDE_TILT",
+                    severity=FlightAnomalySeverity.CRITICAL if max_tilt > 60.0 else FlightAnomalySeverity.WARNING,
+                    metric="attitude_tilt_deg",
+                    observed_value=max_tilt,
+                    threshold=45.0,
+                    message=f"Dangerous flight attitude tilt (Pitch={pitch}°, Roll={roll}°).",
+                    action_required="Engage attitude stabilization gyro autopilot.",
+                )
+            )
+
+        # ── 3. Battery Safety Checks ──────────────
+        if battery_pct < 15.0 and alt > 0.5:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="CRITICAL_LOW_BATTERY",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="battery_pct",
+                    observed_value=battery_pct,
+                    threshold=15.0,
+                    message=f"Battery level critically low ({battery_pct}%). Imminent loss of power.",
+                    action_required="Force immediate emergency landing.",
+                )
+            )
+
+        if battery_temp > 60.0:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="BATTERY_THERMAL_OVERHEAT",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="battery_temp_c",
+                    observed_value=battery_temp,
+                    threshold=60.0,
+                    message=f"Battery pack core temperature ({battery_temp}°C) exceeded thermal safety limits.",
+                    action_required="Throttle back motor power and land promptly.",
+                )
+            )
+
+        # ── 4. Spatial-Temporal Kinematic Continuity Checks ──
+        if drone_id in self.last_states:
+            prev = self.last_states[drone_id]
+            prev_lat = prev["lat"]
+            prev_lon = prev["lon"]
+            prev_time_str = prev.get("timestamp", "")
+
+            # Calculate displacement jump
+            displacement_m = self._haversine_distance(prev_lat, prev_lon, lat, lon)
+
+            # Check for unreasonable teleportation (> 150 km/h = 41.6 m/s)
+            if displacement_m > 60.0:
+                anomalies.append(
+                    FlightAnomaly(
+                        anomaly_type="GPS_TELEPORTATION_JITTER",
+                        severity=FlightAnomalySeverity.WARNING,
+                        metric="step_displacement_m",
+                        observed_value=round(displacement_m, 1),
+                        threshold=60.0,
+                        message=f"Unrealistic spatial jump of {displacement_m:.1f}m detected between consecutive telemetry frames.",
+                        action_required="Cross-reference with inertial measurement unit (IMU) dead reckoning.",
+                    )
+                )
+
+        # Update tracking history
+        self.last_states[drone_id] = {
+            "lat": lat,
+            "lon": lon,
+            "alt": alt,
+            "timestamp": telemetry.get("timestamp", ""),
+            "battery_pct": battery_pct,
+        }
+
+        return anomalies

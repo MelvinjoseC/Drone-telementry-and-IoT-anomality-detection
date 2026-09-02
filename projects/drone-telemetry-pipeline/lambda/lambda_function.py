@@ -2,7 +2,8 @@
 lambda_function.py
 ────────────────────────────────────────────────────────
 AWS Lambda triggered by Kinesis Data Stream.
-Processes drone telemetry records and stores to S3.
+Processes drone telemetry records, runs spatial-temporal
+flight anomaly checks, and stores enriched data to S3.
 
 Trigger : Kinesis Data Stream (DroneDataStream)
 Output  : S3 bucket (partitioned JSON objects)
@@ -16,8 +17,21 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import sys
 from typing import Any, Dict, List, Optional
 import boto3
+
+# Add engine path to sys.path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.abspath(os.path.join(current_dir, ".."))
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
+
+try:
+    from engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
+    _flight_detector: Optional[CompositeFlightAnomalyDetector] = CompositeFlightAnomalyDetector()
+except ImportError:
+    _flight_detector = None
 
 # ── Logging Configuration ─────────────────────────
 logger = logging.getLogger()
@@ -61,7 +75,7 @@ def build_s3_key(drone_id: str, timestamp_str: str) -> str:
 
 # ── Process single record ─────────────────────────
 def process_record(record: Dict[str, Any]) -> Dict[str, Any]:
-    """Decode, validate, and enrich a single Kinesis record."""
+    """Decode, validate, analyze anomalies, and enrich a single Kinesis record."""
     kinesis_data = record.get("kinesis", {})
     raw_b64 = kinesis_data.get("data", "")
     if not raw_b64:
@@ -83,10 +97,33 @@ def process_record(record: Dict[str, Any]) -> Dict[str, Any]:
         if field not in payload:
             raise ValueError(f"Missing field: {field}")
 
-    # Add processing metadata and correlation timestamp
+    # Evaluate Spatial-Temporal Anomalies
+    anomalies_list = []
+    if _flight_detector is not None:
+        try:
+            detected = _flight_detector.evaluate(payload)
+            for a in detected:
+                anomalies_list.append(
+                    {
+                        "type": a.anomaly_type,
+                        "severity": a.severity.value,
+                        "metric": a.metric,
+                        "observed_value": a.observed_value,
+                        "threshold": a.threshold,
+                        "message": a.message,
+                        "action_required": a.action_required,
+                    }
+                )
+        except Exception as ex:
+            logger.warning(f"Error during flight anomaly detection: {ex}")
+
+    # Add processing metadata and anomaly flags
     payload["processed_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     payload["source"] = "kinesis-lambda-pipeline"
     payload["environment"] = os.environ.get("ENVIRONMENT", "production")
+    payload["is_anomaly"] = len(anomalies_list) > 0
+    payload["anomaly_count"] = len(anomalies_list)
+    payload["anomalies"] = anomalies_list
 
     return payload
 
@@ -119,6 +156,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
     success_count = 0
     error_count = 0
+    anomaly_records_count = 0
     processed_keys: List[str] = []
 
     for record in records:
@@ -126,6 +164,13 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             payload = process_record(record)
             s3_key = store_to_s3(payload)
             processed_keys.append(s3_key)
+
+            if payload.get("is_anomaly", False):
+                anomaly_records_count += 1
+                logger.warning(
+                    f"⚠️ Drone {payload['drone_id']} Anomaly Detected: "
+                    f"{[a['type'] for a in payload.get('anomalies', [])]}"
+                )
 
             logger.info(
                 f"Stored telemetry: Drone={payload['drone_id']} | "
@@ -139,11 +184,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             logger.error(f"Failed to process Kinesis record: {str(e)}", exc_info=True)
             error_count += 1
 
-    logger.info(f"Batch completed: {success_count} succeeded, {error_count} failed")
+    logger.info(f"Batch completed: {success_count} succeeded, {error_count} failed, {anomaly_records_count} anomalies")
 
     return {
         "statusCode": 200 if error_count == 0 else 207,
         "success_count": success_count,
         "error_count": error_count,
+        "anomaly_count": anomaly_records_count,
         "processed_keys": processed_keys,
     }
