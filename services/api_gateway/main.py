@@ -1,0 +1,321 @@
+"""
+main.py
+─────────────────────────────────────────────────────────────────────────────
+High-Throughput FastAPI Ingestion & Real-Time WebSocket Gateway.
+
+Endpoints:
+- GET  /healthz                           : Service health check
+- GET  /metrics                           : System telemetry counters
+- POST /api/v1/telemetry/drone            : Direct HTTP ingestion for Drone Telemetry
+- POST /api/v1/telemetry/sensor           : Direct HTTP ingestion for IoT Sensor Telemetry
+- GET  /api/v1/drones/{drone_id}/history  : Historical drone flight positions
+- GET  /api/v1/sensors/{device_id}/history: Historical sensor metrics
+- GET  /api/v1/anomalies                  : Active anomaly alerts feed
+- POST /api/v1/drones/{drone_id}/fault    : Trigger dynamic fault injection
+- WS   /ws/telemetry                      : Real-time broadcast stream for Dashboards
+─────────────────────────────────────────────────────────────────────────────
+"""
+
+from collections import deque
+from datetime import datetime, timezone
+import json
+import logging
+import os
+import sys
+import time
+from typing import Any, Deque, Dict, List, Set
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+# Add root project path to sys.path
+root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if root_dir not in sys.path:
+    sys.path.append(root_dir)
+
+try:
+    from projects.drone_telemetry_pipeline.engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
+except (ImportError, ModuleNotFoundError):
+    try:
+        from projects.drone_telemetry_pipeline.engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
+    except Exception:
+        CompositeFlightAnomalyDetector = None  # type: ignore
+
+try:
+    from projects.iot_anomaly_detection.engine.anomaly_detector import CompositeAnomalyDetector
+except (ImportError, ModuleNotFoundError):
+    try:
+        from projects.iot_anomaly_detection.engine.anomaly_detector import CompositeAnomalyDetector
+    except Exception:
+        CompositeAnomalyDetector = None  # type: ignore
+
+from .models import (
+    DroneTelemetryInput,
+    FaultInjectionRequest,
+    HealthResponse,
+    IngestResponse,
+    SensorReadingInput,
+)
+
+# ── Logging ───────────────────────────────────────
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger("TelemetryGateway")
+
+# ── FastAPI App ───────────────────────────────────
+app = FastAPI(
+    title="Drone & IoT Telemetry Gateway API",
+    description="Enterprise Ingestion & Real-time WebSocket Streaming Service for Drone Fleet and IoT Sensors.",
+    version="2.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── In-Memory Telemetry State & Metric Buffers ────
+START_TIME = time.time()
+drone_history: Dict[str, Deque[Dict[str, Any]]] = {}
+sensor_history: Dict[str, Deque[Dict[str, Any]]] = {}
+recent_anomalies: Deque[Dict[str, Any]] = deque(maxlen=200)
+
+metrics = {
+    "drone_frames_ingested": 0,
+    "sensor_frames_ingested": 0,
+    "anomalies_detected": 0,
+}
+
+# ── Anomaly Detectors ─────────────────────────────
+flight_detector = CompositeFlightAnomalyDetector() if CompositeFlightAnomalyDetector else None
+sensor_detector = CompositeAnomalyDetector() if CompositeAnomalyDetector else None
+
+
+# ── WebSocket Connection Manager ──────────────────
+class ConnectionManager:
+    def __init__(self) -> None:
+        self.active_connections: Set[WebSocket] = set()
+
+    async def connect(self, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self.active_connections.add(websocket)
+        logger.info(f"WebSocket client connected. Total clients: {len(self.active_connections)}")
+
+    def disconnect(self, websocket: WebSocket) -> None:
+        self.active_connections.discard(websocket)
+        logger.info(f"WebSocket client disconnected. Total clients: {len(self.active_connections)}")
+
+    async def broadcast(self, message: Dict[str, Any]) -> None:
+        for connection in list(self.active_connections):
+            try:
+                await connection.send_json(message)
+            except Exception:
+                self.active_connections.discard(connection)
+
+
+manager = ConnectionManager()
+
+
+# ── REST Endpoints ────────────────────────────────
+@app.get("/healthz", response_model=HealthResponse)
+async def health_check() -> HealthResponse:
+    """Service health check and uptime probe."""
+    return HealthResponse(
+        status="healthy",
+        version="2.0.0",
+        service="drone-iot-telemetry-gateway",
+        uptime_seconds=round(time.time() - START_TIME, 2),
+        active_websockets=len(manager.active_connections),
+        total_drone_frames_ingested=metrics["drone_frames_ingested"],
+        total_sensor_frames_ingested=metrics["sensor_frames_ingested"],
+        total_anomalies_detected=metrics["anomalies_detected"],
+    )
+
+
+@app.get("/metrics")
+async def get_metrics() -> PlainTextResponse:
+    """Prometheus-compatible plain text metrics."""
+    uptime = time.time() - START_TIME
+    lines = [
+        "# HELP telemetry_uptime_seconds Total runtime of the gateway service in seconds.",
+        "# TYPE telemetry_uptime_seconds gauge",
+        f"telemetry_uptime_seconds {uptime:.2f}",
+        "# HELP telemetry_drone_frames_total Total drone telemetry frames ingested.",
+        "# TYPE telemetry_drone_frames_total counter",
+        f"telemetry_drone_frames_total {metrics['drone_frames_ingested']}",
+        "# HELP telemetry_sensor_frames_total Total environmental sensor frames ingested.",
+        "# TYPE telemetry_sensor_frames_total counter",
+        f"telemetry_sensor_frames_total {metrics['sensor_frames_ingested']}",
+        "# HELP telemetry_anomalies_total Total anomalies detected by engines.",
+        "# TYPE telemetry_anomalies_total counter",
+        f"telemetry_anomalies_total {metrics['anomalies_detected']}",
+        "# HELP telemetry_active_websockets Currently connected WebSocket clients.",
+        "# TYPE telemetry_active_websockets gauge",
+        f"telemetry_active_websockets {len(manager.active_connections)}",
+    ]
+    return PlainTextResponse("\n".join(lines), media_type="text/plain")
+
+
+@app.post("/api/v1/telemetry/drone", response_model=IngestResponse)
+async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse:
+    """Ingest drone flight telemetry, run safety checks, and broadcast over WebSockets."""
+    metrics["drone_frames_ingested"] += 1
+    data = payload.dict()
+
+    anomalies: List[Dict[str, Any]] = []
+    if flight_detector:
+        detected = flight_detector.evaluate(data)
+        for a in detected:
+            item = {
+                "source": "drone",
+                "entity_id": payload.drone_id,
+                "type": a.anomaly_type,
+                "severity": a.severity.value,
+                "metric": a.metric,
+                "value": a.observed_value,
+                "threshold": a.threshold,
+                "message": a.message,
+                "timestamp": payload.timestamp,
+            }
+            anomalies.append(item)
+            recent_anomalies.append(item)
+            metrics["anomalies_detected"] += 1
+
+    data["is_anomaly"] = len(anomalies) > 0
+    data["anomalies"] = anomalies
+
+    # Store to history
+    if payload.drone_id not in drone_history:
+        drone_history[payload.drone_id] = deque(maxlen=500)
+    drone_history[payload.drone_id].append(data)
+
+    # Broadcast to real-time WebSockets
+    await manager.broadcast({
+        "type": "drone_telemetry",
+        "data": data,
+        "is_anomaly": len(anomalies) > 0,
+        "anomalies": anomalies,
+    })
+
+    return IngestResponse(
+        status="acknowledged",
+        message_id=f"drone-{payload.drone_id}-{int(time.time()*1000)}",
+        is_anomaly=len(anomalies) > 0,
+        anomalies=anomalies,
+    )
+
+
+@app.post("/api/v1/telemetry/sensor", response_model=IngestResponse)
+async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse:
+    """Ingest IoT sensor telemetry, run multi-tier anomaly detection, and broadcast."""
+    metrics["sensor_frames_ingested"] += 1
+    data = payload.dict()
+
+    anomalies: List[Dict[str, Any]] = []
+    if sensor_detector:
+        detected = sensor_detector.analyze(data)
+        for a in detected:
+            item = {
+                "source": "sensor",
+                "entity_id": payload.device_id,
+                "type": a.anomaly_type,
+                "severity": a.severity.value,
+                "sensor": a.sensor,
+                "value": a.value,
+                "unit": a.unit,
+                "score": a.score,
+                "description": a.description,
+                "recommendation": a.recommendation,
+                "timestamp": payload.timestamp,
+            }
+            anomalies.append(item)
+            recent_anomalies.append(item)
+            metrics["anomalies_detected"] += 1
+
+    data["is_anomaly"] = len(anomalies) > 0
+    data["anomalies"] = anomalies
+
+    if payload.device_id not in sensor_history:
+        sensor_history[payload.device_id] = deque(maxlen=500)
+    sensor_history[payload.device_id].append(data)
+
+    # Broadcast to real-time WebSockets
+    await manager.broadcast({
+        "type": "sensor_reading",
+        "data": data,
+        "is_anomaly": len(anomalies) > 0,
+        "anomalies": anomalies,
+    })
+
+    return IngestResponse(
+        status="acknowledged",
+        message_id=f"sensor-{payload.device_id}-{int(time.time()*1000)}",
+        is_anomaly=len(anomalies) > 0,
+        anomalies=anomalies,
+    )
+
+
+@app.get("/api/v1/drones/{drone_id}/history")
+async def get_drone_history(drone_id: str, limit: int = 50) -> Dict[str, Any]:
+    """Get recent flight trajectory breadcrumbs for a drone."""
+    if drone_id not in drone_history:
+        raise HTTPException(status_code=404, detail=f"Drone '{drone_id}' not found")
+
+    items = list(drone_history[drone_id])[-limit:]
+    return {"drone_id": drone_id, "count": len(items), "history": items}
+
+
+@app.get("/api/v1/sensors/{device_id}/history")
+async def get_sensor_history(device_id: str, limit: int = 50) -> Dict[str, Any]:
+    """Get recent sensor telemetry readings."""
+    if device_id not in sensor_history:
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found")
+
+    items = list(sensor_history[device_id])[-limit:]
+    return {"device_id": device_id, "count": len(items), "history": items}
+
+
+@app.get("/api/v1/anomalies")
+async def get_recent_anomalies(limit: int = 50) -> Dict[str, Any]:
+    """Retrieve global recent anomaly alerts feed."""
+    items = list(recent_anomalies)[-limit:]
+    return {"total_count": len(items), "anomalies": items}
+
+
+@app.post("/api/v1/drones/{drone_id}/fault")
+async def inject_fault_command(drone_id: str, request: FaultInjectionRequest) -> Dict[str, Any]:
+    """Broadcast a fault injection instruction to connected simulators and dashboards."""
+    msg = {
+        "type": "fault_command",
+        "drone_id": drone_id,
+        "fault_type": request.fault_type,
+        "duration": request.duration_seconds,
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    await manager.broadcast(msg)
+    return {"status": "command_dispatched", "command": msg}
+
+
+# ── WebSocket Broadcast Endpoint ──────────────────
+@app.websocket("/ws/telemetry")
+async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
+    """Real-time streaming WebSocket endpoint."""
+    await manager.connect(websocket)
+    try:
+        while True:
+            # Keep-alive ping/pong receiver
+            data = await websocket.receive_text()
+            if data == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+    except Exception as e:
+        logger.warning(f"WebSocket connection error: {e}")
+        manager.disconnect(websocket)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("services.api_gateway.main:app", host="0.0.0.0", port=8000, reload=True)
