@@ -28,26 +28,24 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-# Add root project path to sys.path
+# Add project engine paths to sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-if root_dir not in sys.path:
-    sys.path.append(root_dir)
+drone_engine_dir = os.path.join(root_dir, "projects", "drone-telemetry-pipeline", "engine")
+iot_engine_dir = os.path.join(root_dir, "projects", "iot-anomaly-detection", "engine")
+
+for p in [root_dir, drone_engine_dir, iot_engine_dir]:
+    if p not in sys.path:
+        sys.path.append(p)
 
 try:
-    from projects.drone_telemetry_pipeline.engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
-except (ImportError, ModuleNotFoundError):
-    try:
-        from projects.drone_telemetry_pipeline.engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
-    except Exception:
-        CompositeFlightAnomalyDetector = None  # type: ignore
+    from flight_anomaly_detector import CompositeFlightAnomalyDetector
+except Exception:
+    CompositeFlightAnomalyDetector = None  # type: ignore
 
 try:
-    from projects.iot_anomaly_detection.engine.anomaly_detector import CompositeAnomalyDetector
-except (ImportError, ModuleNotFoundError):
-    try:
-        from projects.iot_anomaly_detection.engine.anomaly_detector import CompositeAnomalyDetector
-    except Exception:
-        CompositeAnomalyDetector = None  # type: ignore
+    from anomaly_detector import CompositeAnomalyDetector
+except Exception:
+    CompositeAnomalyDetector = None  # type: ignore
 
 from .models import (
     DroneTelemetryInput,
@@ -162,7 +160,7 @@ async def get_metrics() -> PlainTextResponse:
 async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse:
     """Ingest drone flight telemetry, run safety checks, and broadcast over WebSockets."""
     metrics["drone_frames_ingested"] += 1
-    data = payload.dict()
+    data = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
 
     anomalies: List[Dict[str, Any]] = []
     if flight_detector:
@@ -211,7 +209,7 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
 async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse:
     """Ingest IoT sensor telemetry, run multi-tier anomaly detection, and broadcast."""
     metrics["sensor_frames_ingested"] += 1
-    data = payload.dict()
+    data = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
 
     anomalies: List[Dict[str, Any]] = []
     if sensor_detector:
@@ -305,7 +303,6 @@ async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
     await manager.connect(websocket)
     try:
         while True:
-            # Keep-alive ping/pong receiver
             data = await websocket.receive_text()
             if data == "ping":
                 await websocket.send_text("pong")
