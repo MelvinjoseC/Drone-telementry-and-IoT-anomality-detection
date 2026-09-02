@@ -10,173 +10,226 @@ Author  : Melvin Chacko Jose
 ────────────────────────────────────────────────────────
 """
 
-import json
-import boto3
-import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
+import json
+import logging
+import os
+from typing import Any, Dict, List, Optional
+import boto3
 
 # ── Logging ───────────────────────────────────────
 logger = logging.getLogger()
-logger.setLevel(logging.INFO)
+log_level = os.environ.get("LOG_LEVEL", "INFO").upper()
+logger.setLevel(getattr(logging, log_level, logging.INFO))
 
-# ── AWS Clients ───────────────────────────────────
-dynamodb = boto3.resource("dynamodb", region_name="us-east-1")
-sns      = boto3.client("sns",      region_name="us-east-1")
-table    = dynamodb.Table("SensorReadings")
+# ── Environment Configurations ────────────────────
+AWS_REGION: str = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "us-east-1"))
+DYNAMODB_TABLE_NAME: str = os.environ.get("DYNAMODB_TABLE", "SensorReadings")
+SNS_TOPIC_ARN: str = os.environ.get("SNS_TOPIC_ARN", "")
 
-SNS_TOPIC_ARN = "arn:aws:sns:us-east-1:YOUR_ACCOUNT_ID:SensorAnomalyAlerts"
+# ── Lazy / Resilient Client Initialization ────────
+_dynamodb_resource: Optional[Any] = None
+_sns_client: Optional[Any] = None
 
-# ── Anomaly Thresholds ────────────────────────────
-THRESHOLDS = {
-    "temperature": {"min": 10.0,  "max": 40.0,  "unit": "°C"},
-    "humidity"   : {"min": 15.0,  "max": 90.0,  "unit": "%"},
-    "pressure"   : {"min": 950.0, "max": 1080.0, "unit": "hPa"},
+
+def get_dynamodb_table() -> Any:
+    """Return an initialized DynamoDB Table resource."""
+    global _dynamodb_resource
+    if _dynamodb_resource is None:
+        _dynamodb_resource = boto3.resource("dynamodb", region_name=AWS_REGION)
+    return _dynamodb_resource.Table(DYNAMODB_TABLE_NAME)
+
+
+def get_sns_client() -> Any:
+    """Return an initialized SNS client."""
+    global _sns_client
+    if _sns_client is None:
+        _sns_client = boto3.client("sns", region_name=AWS_REGION)
+    return _sns_client
+
+
+# ── Static Anomaly Thresholds ─────────────────────
+THRESHOLDS: Dict[str, Dict[str, Any]] = {
+    "temperature": {"min": 10.0, "max": 40.0, "unit": "°C"},
+    "humidity": {"min": 15.0, "max": 90.0, "unit": "%"},
+    "pressure": {"min": 950.0, "max": 1080.0, "unit": "hPa"},
 }
 
+
 # ── Anomaly Detection ─────────────────────────────
-def detect_anomalies(data):
+def detect_anomalies(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    Check each sensor value against thresholds.
-    Returns list of anomaly dicts (empty if all normal).
+    Check each sensor value against configured threshold limits.
+    Returns list of anomaly dictionaries (empty if all readings are normal).
     """
-    anomalies = []
+    anomalies: List[Dict[str, Any]] = []
 
     for sensor, limits in THRESHOLDS.items():
         value = data.get(sensor)
         if value is None:
             continue
 
-        value = float(value)
+        try:
+            val_float = float(value)
+        except (ValueError, TypeError):
+            continue
 
-        if value < limits["min"]:
-            anomalies.append({
-                "sensor"    : sensor,
-                "value"     : value,
-                "unit"      : limits["unit"],
-                "type"      : f"LOW_{sensor.upper()}",
-                "threshold" : limits["min"],
-                "direction" : "below minimum"
-            })
-        elif value > limits["max"]:
-            anomalies.append({
-                "sensor"    : sensor,
-                "value"     : value,
-                "unit"      : limits["unit"],
-                "type"      : f"HIGH_{sensor.upper()}",
-                "threshold" : limits["max"],
-                "direction" : "above maximum"
-            })
+        if val_float < limits["min"]:
+            anomalies.append(
+                {
+                    "sensor": sensor,
+                    "value": val_float,
+                    "unit": limits["unit"],
+                    "type": f"LOW_{sensor.upper()}",
+                    "threshold": limits["min"],
+                    "direction": "below minimum",
+                    "severity": "CRITICAL"
+                    if val_float < (limits["min"] * 0.8)
+                    else "WARNING",
+                }
+            )
+        elif val_float > limits["max"]:
+            anomalies.append(
+                {
+                    "sensor": sensor,
+                    "value": val_float,
+                    "unit": limits["unit"],
+                    "type": f"HIGH_{sensor.upper()}",
+                    "threshold": limits["max"],
+                    "direction": "above maximum",
+                    "severity": "CRITICAL"
+                    if val_float > (limits["max"] * 1.2)
+                    else "WARNING",
+                }
+            )
 
     return anomalies
 
+
 # ── Build SNS Alert Message ───────────────────────
-def build_alert_message(data, anomalies):
-    """Build a clear, readable alert message."""
+def build_alert_message(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -> str:
+    """Build a clear, structured, human and machine-readable alert payload."""
     lines = [
-        "🚨 ANOMALY ALERT — IoT Sensor System",
-        "=" * 45,
-        f"Device    : {data.get('device_id', 'Unknown')}",
+        "🚨 ANOMALY ALERT — IoT Environmental Monitoring System",
+        "=" * 50,
+        f"Device ID : {data.get('device_id', 'Unknown')}",
         f"Timestamp : {data.get('timestamp', 'Unknown')}",
         "",
-        "⚠️  Anomalies Detected:",
+        "⚠️  Detected Anomaly Details:",
     ]
 
     for a in anomalies:
         lines.append(
-            f"  • {a['type']}: {a['value']}{a['unit']} "
+            f"  • [{a.get('severity', 'WARNING')}] {a['type']}: {a['value']}{a['unit']} "
             f"({a['direction']} threshold of {a['threshold']}{a['unit']})"
         )
 
     lines += [
         "",
-        "📊 Full Reading:",
+        "📊 Current Sensor Readings:",
         f"  Temperature : {data.get('temperature', 'N/A')}°C",
         f"  Humidity    : {data.get('humidity', 'N/A')}%",
         f"  Pressure    : {data.get('pressure', 'N/A')} hPa",
         "",
-        "⚡ Action: Immediate inspection required!",
-        "=" * 45,
+        "⚡ Recommended Action: Investigate field environmental conditions immediately.",
+        "=" * 50,
     ]
 
     return "\n".join(lines)
 
+
 # ── Send SNS Alert ────────────────────────────────
-def send_alert(data, anomalies):
-    """Publish anomaly alert to SNS topic."""
+def send_alert(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -> Optional[str]:
+    """Publish structured anomaly alert to configured SNS topic."""
+    if not SNS_TOPIC_ARN or "YOUR_ACCOUNT_ID" in SNS_TOPIC_ARN:
+        logger.warning(
+            "SNS_TOPIC_ARN is not properly configured. Skipping SNS notification."
+        )
+        return None
+
     message = build_alert_message(data, anomalies)
     subject = f"🚨 IoT Alert: {', '.join(a['type'] for a in anomalies)}"
 
-    response = sns.publish(
-        TopicArn = SNS_TOPIC_ARN,
-        Message  = message,
-        Subject  = subject[:100]  # SNS subject max 100 chars
+    client = get_sns_client()
+    response = client.publish(
+        TopicArn=SNS_TOPIC_ARN,
+        Message=message,
+        Subject=subject[:100],  # SNS subject max length constraint
     )
-    logger.info(f"SNS alert sent: MessageId={response['MessageId']}")
-    return response["MessageId"]
+    message_id = response.get("MessageId", "N/A")
+    logger.info(f"SNS alert successfully dispatched: MessageId={message_id}")
+    return message_id
+
 
 # ── Store to DynamoDB ─────────────────────────────
-def store_reading(data, anomalies, alert_sent):
-    """Store sensor reading with anomaly metadata."""
+def store_reading(
+    data: Dict[str, Any],
+    anomalies: List[Dict[str, Any]],
+    alert_sent: bool,
+) -> None:
+    """Store sensor reading with anomaly metadata into DynamoDB with Decimal conversion."""
     item = {
-        "device_id"  : data["device_id"],
-        "timestamp"  : data["timestamp"],
+        "device_id": str(data["device_id"]),
+        "timestamp": str(data["timestamp"]),
         "temperature": Decimal(str(data.get("temperature", 0))),
-        "humidity"   : Decimal(str(data.get("humidity", 0))),
-        "pressure"   : Decimal(str(data.get("pressure", 0))),
-        "is_anomaly" : len(anomalies) > 0,
+        "humidity": Decimal(str(data.get("humidity", 0))),
+        "pressure": Decimal(str(data.get("pressure", 0))),
+        "is_anomaly": len(anomalies) > 0,
+        "anomaly_count": len(anomalies),
         "anomaly_types": [a["type"] for a in anomalies],
-        "alert_sent" : alert_sent,
-        "stored_at"  : datetime.utcnow().isoformat() + "Z"
+        "alert_sent": alert_sent,
+        "stored_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+    table = get_dynamodb_table()
     table.put_item(Item=item)
 
+
 # ── Main Handler ──────────────────────────────────
-def lambda_handler(event, context):
+def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
-    Triggered by AWS IoT Rule.
-    1. Detect anomalies in sensor data
-    2. Send SNS alert if anomaly found
-    3. Store reading in DynamoDB
+    AWS IoT Core Rule trigger handler.
+    1. Validates payload fields
+    2. Runs threshold anomaly detection
+    3. Dispatches SNS alerts for detected anomalies
+    4. Persists complete reading and anomaly telemetry to DynamoDB
     """
-    logger.info(f"Received: {json.dumps(event)}")
+    logger.info(f"Received IoT event: {json.dumps(event)}")
 
     try:
-        # ── Validate ──────────────────────────────
-        required = ["device_id", "timestamp", "temperature", "humidity"]
-        for f in required:
+        # Validate required schema fields
+        required_fields = ["device_id", "timestamp", "temperature", "humidity"]
+        for f in required_fields:
             if f not in event:
                 raise ValueError(f"Missing field: {f}")
 
-        # ── Detect anomalies ──────────────────────
-        anomalies  = detect_anomalies(event)
+        anomalies = detect_anomalies(event)
         alert_sent = False
 
         if anomalies:
             logger.warning(
-                f"🚨 ANOMALY on {event['device_id']}: "
+                f"🚨 Anomaly detected on device {event['device_id']}: "
                 f"{[a['type'] for a in anomalies]}"
             )
-            send_alert(event, anomalies)
-            alert_sent = True
+            msg_id = send_alert(event, anomalies)
+            alert_sent = msg_id is not None
         else:
-            logger.info(f"✅ Normal reading from {event['device_id']}")
+            logger.info(f"✅ Normal telemetry received from {event['device_id']}")
 
-        # ── Store to DynamoDB ─────────────────────
         store_reading(event, anomalies, alert_sent)
 
         return {
-            "statusCode"  : 200,
-            "device_id"   : event["device_id"],
-            "is_anomaly"  : len(anomalies) > 0,
+            "statusCode": 200,
+            "device_id": event["device_id"],
+            "is_anomaly": len(anomalies) > 0,
             "anomaly_count": len(anomalies),
-            "alert_sent"  : alert_sent
+            "alert_sent": alert_sent,
         }
 
     except ValueError as ve:
-        logger.error(f"Validation error: {ve}")
+        logger.error(f"Validation error in IoT event: {ve}")
         return {"statusCode": 400, "error": str(ve)}
 
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
-        return {"statusCode": 500, "error": "Internal error"}
+        logger.error(f"Unhandled exception processing IoT reading: {e}", exc_info=True)
+        return {"statusCode": 500, "error": "Internal processing error"}
