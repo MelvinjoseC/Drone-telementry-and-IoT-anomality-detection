@@ -12,11 +12,11 @@ provider "aws" {
   region = var.aws_region
 }
 
-# 1. Kinesis Data Stream
-resource "aws_kinesis_stream" "drone_stream" {
-  name             = var.kinesis_stream_name
-  shard_count      = 1
-  retention_period = 24
+# ── 1. KMS Customer Managed Key for Telemetry Encryption ───────────────────
+resource "aws_kms_key" "telemetry_key" {
+  description             = "KMS CMK for Drone Telemetry S3 & SQS Encryption"
+  deletion_window_in_days = 14
+  enable_key_rotation     = true
 
   tags = {
     Environment = var.environment
@@ -24,7 +24,39 @@ resource "aws_kinesis_stream" "drone_stream" {
   }
 }
 
-# 2. S3 Bucket for Raw and Processed Telemetry Data
+resource "aws_kms_alias" "telemetry_key_alias" {
+  name          = "alias/drone-telemetry-key"
+  target_key_id = aws_kms_key.telemetry_key.key_id
+}
+
+# ── 2. SQS Dead Letter Queue (DLQ) for Failed Records ──────────────────────
+resource "aws_sqs_queue" "drone_dlq" {
+  name                      = "drone-telemetry-dlq"
+  message_retention_seconds = 1209600 # 14 days
+  kms_master_key_id         = aws_kms_key.telemetry_key.id
+
+  tags = {
+    Environment = var.environment
+    Project     = "Drone-Telemetry-Pipeline"
+  }
+}
+
+# ── 3. Kinesis Data Stream ────────────────────────────────────────────────
+resource "aws_kinesis_stream" "drone_stream" {
+  name             = var.kinesis_stream_name
+  shard_count      = 1
+  retention_period = 24
+
+  encryption_type = "KMS"
+  kms_key_id      = aws_kms_key.telemetry_key.arn
+
+  tags = {
+    Environment = var.environment
+    Project     = "Drone-Telemetry-Pipeline"
+  }
+}
+
+# ── 4. S3 Bucket for Raw and Processed Telemetry Data Lake ────────────────
 resource "aws_s3_bucket" "telemetry_bucket" {
   bucket        = var.s3_bucket_name
   force_destroy = true
@@ -32,6 +64,35 @@ resource "aws_s3_bucket" "telemetry_bucket" {
   tags = {
     Environment = var.environment
     Project     = "Drone-Telemetry-Pipeline"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "telemetry_encryption" {
+  bucket = aws_s3_bucket.telemetry_bucket.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.telemetry_key.arn
+      sse_algorithm     = "aws:kms"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "telemetry_lifecycle" {
+  bucket = aws_s3_bucket.telemetry_bucket.id
+
+  rule {
+    id     = "archive-telemetry"
+    status = "Enabled"
+
+    transition {
+      days          = 90
+      storage_class = "GLACIER"
+    }
+
+    expiration {
+      days = 365
+    }
   }
 }
 
@@ -43,7 +104,7 @@ resource "aws_s3_bucket_public_access_block" "block_public" {
   restrict_public_buckets = true
 }
 
-# 3. IAM Role for Lambda Function
+# ── 5. IAM Role and Policies for Lambda Function ──────────────────────────
 resource "aws_iam_role" "lambda_role" {
   name = "drone-telemetry-lambda-role"
 
@@ -61,10 +122,9 @@ resource "aws_iam_role" "lambda_role" {
   })
 }
 
-# IAM Policy to allow Lambda to read Kinesis stream, write to S3, and log to CloudWatch
 resource "aws_iam_policy" "lambda_policy" {
   name        = "drone-telemetry-lambda-policy"
-  description = "Allows Drone Telemetry Lambda to access Kinesis, S3, and CloudWatch"
+  description = "Allows Drone Telemetry Lambda to access Kinesis, S3, SQS DLQ, KMS, and CloudWatch"
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -83,18 +143,36 @@ resource "aws_iam_policy" "lambda_policy" {
         Effect = "Allow"
         Action = [
           "s3:PutObject",
-          "s3:PutObjectAcl"
+          "s3:GetObject"
         ]
         Resource = "${aws_s3_bucket.telemetry_bucket.arn}/*"
       },
       {
         Effect = "Allow"
         Action = [
+          "sqs:SendMessage"
+        ]
+        Resource = aws_sqs_queue.drone_dlq.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:GenerateDataKey"
+        ]
+        Resource = aws_kms_key.telemetry_key.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
           "logs:CreateLogGroup",
           "logs:CreateLogStream",
-          "logs:PutLogEvents"
+          "logs:PutLogEvents",
+          "xray:PutTraceSegments",
+          "xray:PutTelemetryRecords"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "*"
       }
     ]
   })
@@ -105,7 +183,7 @@ resource "aws_iam_role_policy_attachment" "lambda_policy_attach" {
   policy_arn = aws_iam_policy.lambda_policy.arn
 }
 
-# 4. Lambda Function
+# ── 6. Lambda Function ────────────────────────────────────────────────────
 data "archive_file" "lambda_zip" {
   type        = "zip"
   source_file = "${path.module}/../../lambda/lambda_function.py"
@@ -121,9 +199,15 @@ resource "aws_lambda_function" "telemetry_processor" {
   runtime          = "python3.11"
   timeout          = 30
 
+  tracing_config {
+    mode = "Active"
+  }
+
   environment {
     variables = {
-      S3_BUCKET = aws_s3_bucket.telemetry_bucket.id
+      S3_BUCKET   = aws_s3_bucket.telemetry_bucket.id
+      ENVIRONMENT = var.environment
+      DLQ_URL     = aws_sqs_queue.drone_dlq.url
     }
   }
 
@@ -138,15 +222,52 @@ resource "aws_cloudwatch_log_group" "lambda_logs" {
   retention_in_days = 14
 }
 
-# Kinesis Event Source Mapping for Lambda
+# Kinesis Event Source Mapping with DLQ failure destination
 resource "aws_lambda_event_source_mapping" "kinesis_trigger" {
   event_source_arn  = aws_kinesis_stream.drone_stream.arn
   function_name     = aws_lambda_function.telemetry_processor.function_name
   starting_position = "LATEST"
   batch_size        = 100
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.drone_dlq.arn
+    }
+  }
 }
 
-# 5. AWS IoT Topic Rule to Kinesis
+# ── 7. CloudWatch Alarms for High-Availability Monitoring ────────────────
+resource "aws_cloudwatch_metric_alarm" "kinesis_iterator_age" {
+  alarm_name          = "drone-kinesis-iterator-lag"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "GetRecords.IteratorAgeMilliseconds"
+  namespace           = "AWS/Kinesis"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 60000 # 1 minute lag
+  alarm_description   = "Alarm when Kinesis data stream processing latency exceeds 60 seconds."
+  dimensions = {
+    StreamName = aws_kinesis_stream.drone_stream.name
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  alarm_name          = "drone-lambda-error-rate"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Errors"
+  namespace           = "AWS/Lambda"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 3
+  alarm_description   = "Alarm when Drone Telemetry Lambda records 3+ errors in a minute."
+  dimensions = {
+    FunctionName = aws_lambda_function.telemetry_processor.function_name
+  }
+}
+
+# ── 8. AWS IoT Topic Rule to Kinesis ──────────────────────────────────────
 resource "aws_iam_role" "iot_kinesis_role" {
   name = "iot-core-kinesis-role"
 
@@ -191,8 +312,8 @@ resource "aws_iot_topic_rule" "iot_kinesis_rule" {
   sql_version = "2016-03-23"
 
   kinesis {
-    stream_name = aws_kinesis_stream.drone_stream.name
-    partition_key = "${$${drone_id}}" # Uses drone_id as the partition key
-    role_arn     = aws_iam_role.iot_kinesis_role.arn
+    stream_name   = aws_kinesis_stream.drone_stream.name
+    partition_key = "$${drone_id}"
+    role_arn      = aws_iam_role.iot_kinesis_role.arn
   }
 }
