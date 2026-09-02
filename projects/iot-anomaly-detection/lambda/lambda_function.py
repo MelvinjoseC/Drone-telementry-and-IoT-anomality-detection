@@ -15,8 +15,21 @@ from decimal import Decimal
 import json
 import logging
 import os
+import sys
 from typing import Any, Dict, List, Optional
 import boto3
+
+# Add engine path to sys.path if needed
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.abspath(os.path.join(current_dir, ".."))
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
+
+try:
+    from engine.anomaly_detector import CompositeAnomalyDetector
+    _composite_detector: Optional[CompositeAnomalyDetector] = CompositeAnomalyDetector()
+except ImportError:
+    _composite_detector = None
 
 # ── Logging ───────────────────────────────────────
 logger = logging.getLogger()
@@ -49,7 +62,7 @@ def get_sns_client() -> Any:
     return _sns_client
 
 
-# ── Static Anomaly Thresholds ─────────────────────
+# ── Fallback Static Anomaly Thresholds ────────────
 THRESHOLDS: Dict[str, Dict[str, Any]] = {
     "temperature": {"min": 10.0, "max": 40.0, "unit": "°C"},
     "humidity": {"min": 15.0, "max": 90.0, "unit": "%"},
@@ -60,11 +73,33 @@ THRESHOLDS: Dict[str, Dict[str, Any]] = {
 # ── Anomaly Detection ─────────────────────────────
 def detect_anomalies(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    Check each sensor value against configured threshold limits.
+    Check each sensor value using the multi-tier anomaly engine with static fallback.
     Returns list of anomaly dictionaries (empty if all readings are normal).
     """
-    anomalies: List[Dict[str, Any]] = []
+    if _composite_detector is not None:
+        try:
+            results = _composite_detector.analyze(data)
+            return [
+                {
+                    "sensor": r.sensor,
+                    "value": r.value,
+                    "unit": r.unit,
+                    "type": r.anomaly_type,
+                    "detector": r.detector,
+                    "threshold": getattr(r, "threshold", r.value),
+                    "direction": "deviation",
+                    "severity": r.severity.value,
+                    "score": r.score,
+                    "description": r.description,
+                    "recommendation": r.recommendation,
+                }
+                for r in results
+            ]
+        except Exception as e:
+            logger.warning(f"Composite engine error, falling back to static rules: {e}")
 
+    # Fallback static detection
+    anomalies: List[Dict[str, Any]] = []
     for sensor, limits in THRESHOLDS.items():
         value = data.get(sensor)
         if value is None:
@@ -84,9 +119,7 @@ def detect_anomalies(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "type": f"LOW_{sensor.upper()}",
                     "threshold": limits["min"],
                     "direction": "below minimum",
-                    "severity": "CRITICAL"
-                    if val_float < (limits["min"] * 0.8)
-                    else "WARNING",
+                    "severity": "CRITICAL" if val_float < (limits["min"] * 0.8) else "WARNING",
                 }
             )
         elif val_float > limits["max"]:
@@ -98,9 +131,7 @@ def detect_anomalies(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "type": f"HIGH_{sensor.upper()}",
                     "threshold": limits["max"],
                     "direction": "above maximum",
-                    "severity": "CRITICAL"
-                    if val_float > (limits["max"] * 1.2)
-                    else "WARNING",
+                    "severity": "CRITICAL" if val_float > (limits["max"] * 1.2) else "WARNING",
                 }
             )
 
@@ -120,10 +151,8 @@ def build_alert_message(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -
     ]
 
     for a in anomalies:
-        lines.append(
-            f"  • [{a.get('severity', 'WARNING')}] {a['type']}: {a['value']}{a['unit']} "
-            f"({a['direction']} threshold of {a['threshold']}{a['unit']})"
-        )
+        desc = a.get("description", f"{a['type']}: {a['value']}{a['unit']}")
+        lines.append(f"  • [{a.get('severity', 'WARNING')}] {desc}")
 
     lines += [
         "",
@@ -143,9 +172,7 @@ def build_alert_message(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -
 def send_alert(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -> Optional[str]:
     """Publish structured anomaly alert to configured SNS topic."""
     if not SNS_TOPIC_ARN or "YOUR_ACCOUNT_ID" in SNS_TOPIC_ARN:
-        logger.warning(
-            "SNS_TOPIC_ARN is not properly configured. Skipping SNS notification."
-        )
+        logger.warning("SNS_TOPIC_ARN is not properly configured. Skipping SNS notification.")
         return None
 
     message = build_alert_message(data, anomalies)
@@ -190,7 +217,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
     AWS IoT Core Rule trigger handler.
     1. Validates payload fields
-    2. Runs threshold anomaly detection
+    2. Runs multi-tier anomaly detection
     3. Dispatches SNS alerts for detected anomalies
     4. Persists complete reading and anomaly telemetry to DynamoDB
     """
