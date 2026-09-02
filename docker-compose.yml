@@ -1,32 +1,84 @@
 version: '3.8'
 
 services:
+  # ── Local MQTT Broker for Offline Testing ────────────────────────────────
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: iot-mosquitto-broker
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 mosquitto_sub -t '$$SYS/#' -C 1 || exit 0"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Environmental Sensor Publisher ───────────────────────────────────────
   sensor-publisher:
     build:
-      context: ./projects/iot-anomaly-detection/device-simulator
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: projects/iot-anomaly-detection/device-simulator/Dockerfile
     container_name: sensor-publisher
     restart: on-failure
+    depends_on:
+      mosquitto:
+        condition: service_started
     volumes:
       - ./projects/iot-anomaly-detection/device-simulator/certs:/app/certs:ro
-    env_file:
-      - ./projects/iot-anomaly-detection/device-simulator/.env
-    # Fallback to check if .env is missing to prevent startup errors if not configured
     environment:
-      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-YOUR_ENDPOINT.iot.us-east-1.amazonaws.com}
+      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-mosquitto}
       - DEVICE_NAME=${DEVICE_NAME:-RaspberryPi-Sensor-01}
+      - SEND_INTERVAL=2
 
+  # ── Drone 6-DoF Telemetry Publisher ──────────────────────────────────────
   drone-publisher:
     build:
-      context: ./projects/drone-telemetry-pipeline/device-simulator
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: projects/drone-telemetry-pipeline/device-simulator/Dockerfile
     container_name: drone-publisher
     restart: on-failure
+    depends_on:
+      mosquitto:
+        condition: service_started
     volumes:
       - ./projects/drone-telemetry-pipeline/device-simulator/certs:/app/certs:ro
-    env_file:
-      - ./projects/drone-telemetry-pipeline/device-simulator/.env
-    # Fallback env configs
     environment:
-      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-YOUR_ENDPOINT.iot.us-east-1.amazonaws.com}
+      - AWS_IOT_ENDPOINT=${AWS_IOT_ENDPOINT:-mosquitto}
       - DRONE_ID=${DRONE_ID:-DRONE-001}
+      - SEND_INTERVAL=1
+
+  # ── Telemetry REST & WebSocket API Gateway ───────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api_gateway/Dockerfile
+    container_name: telemetry-api-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - AWS_REGION=us-east-1
+      - LOG_LEVEL=INFO
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Real-Time Mission Control & Dashboard UI ─────────────────────────────
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    container_name: telemetry-mission-control
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      - GATEWAY_URL=http://api-gateway:8000
+    depends_on:
+      - api-gateway
