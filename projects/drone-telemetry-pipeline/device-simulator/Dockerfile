@@ -1,30 +1,33 @@
-# Use official slim Python image
+# Stage 1: Build & dependency caching
+FROM python:3.11-slim AS builder
+
+WORKDIR /app
+COPY projects/drone-telemetry-pipeline/device-simulator/requirements.txt .
+RUN pip install --no-cache-dir --user -r requirements.txt
+
+# Stage 2: Minimal runtime image
 FROM python:3.11-slim
 
-# Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PATH=/home/appuser/.local/bin:$PATH \
     CERT_DIR=/app/certs
 
-# Set working directory
 WORKDIR /app
 
-# Install python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Create non-root user
+RUN groupadd -r appuser && useradd -r -g appuser -m appuser
 
-# Copy application source
-COPY config.py drone_publisher.py ./
+# Copy installed packages from builder
+COPY --from=builder /root/.local /home/appuser/.local
 
-# Create directories for certificates
-RUN mkdir -p /app/certs
+# Copy application files
+COPY projects/drone-telemetry-pipeline/device-simulator/ ./
+RUN mkdir -p /app/certs && chown -R appuser:appuser /app /home/appuser
 
-# Create a non-privileged user and group to run the app safely
-RUN groupadd -r appuser && useradd -r -g appuser appuser && \
-    chown -R appuser:appuser /app
-
-# Switch to non-root user
 USER appuser
 
-# Run the publisher
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD python -c "import paho.mqtt.client; print('MQTT library functional')" || exit 1
+
 CMD ["python", "drone_publisher.py"]
