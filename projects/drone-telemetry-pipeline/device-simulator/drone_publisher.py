@@ -2,196 +2,217 @@
 drone_publisher.py
 ────────────────────────────────────────────────────────
 Simulates a drone in flight and publishes live telemetry
-data to AWS IoT Core via MQTT.
+data to AWS IoT Core or local Mosquitto via MQTT.
 
-Simulated data: GPS position, altitude, speed,
-                heading, battery %, flight mode
+Features:
+- 6-DoF flight dynamics (Pitch, Roll, Yaw, Motor RPMs)
+- 4S LiPo battery simulation (Voltage, Current, Temp)
+- Waypoint mission pathing and auto Return-to-Home
+- Configurable fault injection (GPS Jump, Rotor Stall, Battery Runaway)
 
-Run on: Raspberry Pi OR any Python machine
 Author: Melvin Chacko Jose
 ────────────────────────────────────────────────────────
 """
 
+import argparse
+from datetime import datetime, timezone
 import json
-import time
-import ssl
-import math
-import random
-import datetime
 import logging
-from typing import Any, Dict
+import math
+import os
+import random
+import ssl
+import sys
+import time
+from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
-# Load environment variables from .env file if present
+# Load environment variables
 load_dotenv()
 
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S"
+    datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("DronePublisher")
 
 import paho.mqtt.client as mqtt
 from config import (
-    AWS_IOT_ENDPOINT, MQTT_TOPIC, DRONE_ID,
-    ROOT_CA, CERT_FILE, KEY_FILE,
-    SEND_INTERVAL, START_LAT, START_LON
+    AWS_IOT_ENDPOINT,
+    CERT_FILE,
+    DRONE_ID,
+    KEY_FILE,
+    MQTT_TOPIC,
+    ROOT_CA,
+    SEND_INTERVAL,
+    START_LAT,
+    START_LON,
 )
 
-# ── Flight simulation state ───────────────────────
+try:
+    from physics_engine import DronePhysicsEngine, FaultType, FlightMode
+except ImportError:
+    # If imported from root
+    from .physics_engine import DronePhysicsEngine, FaultType, FlightMode
+
+
+# ── Drone Simulator Wrapper ────────────────────────
 class DroneSimulator:
-    def __init__(self) -> None:
-        """Initialize simulator state with default values."""
-        self.lat: float = START_LAT
-        self.lon: float = START_LON
-        self.altitude: float = 0.0          # meters
-        self.speed: float = 0.0          # km/h
-        self.heading: float = 0.0          # degrees
-        self.battery: float = 100.0          # percentage
-        self.flight_mode: str = "TAKEOFF"
-        self.tick: int = 0
+    """High-fidelity simulator wrapper with 6-DoF physics."""
+
+    def __init__(self, start_lat: float = START_LAT, start_lon: float = START_LON) -> None:
+        self.engine = DronePhysicsEngine(start_lat=start_lat, start_lon=start_lon)
+
+    @property
+    def flight_mode(self) -> str:
+        return self.engine.flight_mode.value
+
+    @property
+    def altitude(self) -> float:
+        return self.engine.alt
+
+    @property
+    def speed(self) -> float:
+        return self.engine.g_speed
+
+    @property
+    def battery(self) -> float:
+        return self.engine.battery_pct
+
+    def inject_fault(self, fault_name: str) -> None:
+        try:
+            fault_enum = FaultType(fault_name.upper())
+            self.engine.inject_fault(fault_enum)
+            logger.warning(f"Injected fault into drone: {fault_enum.value}")
+        except ValueError:
+            logger.error(f"Unknown fault type: {fault_name}")
 
     def update(self) -> Dict[str, Any]:
-        """
-        Simulate realistic drone flight parameters for each tick.
-        
-        Returns:
-            Dict[str, Any]: Telemetry payload dictionary.
-        """
-        self.tick += 1
-
-        # ── Flight phases ─────────────────────────
-        if self.tick <= 5:
-            # Takeoff phase
-            self.flight_mode = "TAKEOFF"
-            self.altitude    = min(self.altitude + 20, 100)
-            self.speed       = min(self.speed + 5, 20)
-
-        elif self.tick <= 50:
-            # Cruise phase — moving in a pattern
-            self.flight_mode = "AUTO"
-            self.altitude    = 100 + random.uniform(-5, 5)
-            self.speed       = 45 + random.uniform(-5, 5)
-            self.heading     = (self.tick * 7) % 360
-
-            # Move GPS position
-            rad = math.radians(self.heading)
-            self.lat += math.cos(rad) * 0.0001
-            self.lon += math.sin(rad) * 0.0001
-
-        elif self.tick <= 60:
-            # Landing phase
-            self.flight_mode = "LANDING"
-            self.altitude    = max(self.altitude - 10, 0)
-            self.speed       = max(self.speed - 5, 0)
-
-        else:
-            # Reset for next loop
-            self.tick     = 0
-            self.battery  = 100
-            self.altitude = 0
-            self.speed    = 0
-            self.flight_mode = "TAKEOFF"
-            logger.info("New flight cycle started")
-
-        # ── Battery drain ─────────────────────────
-        if self.flight_mode != "TAKEOFF":
-            self.battery = max(self.battery - 0.3, 0)
+        """Advance physics and return serialized telemetry dictionary."""
+        state = self.engine.step(dt=float(SEND_INTERVAL))
 
         return {
-            "drone_id"    : DRONE_ID,
-            "timestamp"   : datetime.datetime.utcnow().isoformat() + "Z",
-            "latitude"    : round(self.lat, 6),
-            "longitude"   : round(self.lon, 6),
-            "altitude_m"  : round(self.altitude, 2),
-            "speed_kmh"   : round(self.speed, 2),
-            "heading_deg" : round(self.heading, 1),
-            "battery_pct" : round(self.battery, 1),
-            "flight_mode" : self.flight_mode,
-            "status"      : "flying" if self.altitude > 0 else "grounded"
+            "drone_id": DRONE_ID,
+            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "seq": state.telemetry_seq,
+            "latitude": state.latitude,
+            "longitude": state.longitude,
+            "altitude_m": state.altitude_m,
+            "vertical_speed_mps": state.vertical_speed_mps,
+            "speed_kmh": state.ground_speed_kmh,
+            "heading_deg": state.heading_deg,
+            "pitch_deg": state.pitch_deg,
+            "roll_deg": state.roll_deg,
+            "yaw_rate_dps": state.yaw_rate_dps,
+            "motor_rpms": state.motor_rpms,
+            "battery_pct": state.battery_pct,
+            "battery_voltage_v": state.battery_voltage_v,
+            "battery_current_a": state.battery_current_a,
+            "battery_temp_c": state.battery_temp_c,
+            "flight_mode": state.flight_mode.value,
+            "status": state.status,
+            "active_fault": state.active_fault.value,
         }
+
 
 # ── MQTT Callbacks ────────────────────────────────
 def on_connect(client: mqtt.Client, userdata: Any, flags: Dict[str, Any], rc: int) -> None:
-    """Callback triggered when client connects to AWS IoT Core."""
     if rc == 0:
-        logger.info("Connected to AWS IoT Core successfully")
+        logger.info("Connected to MQTT Broker successfully")
     else:
-        logger.error("Connection failed with code: %d", rc)
+        logger.error(f"MQTT Connection failed with return code: {rc}")
+
 
 def on_publish(client: mqtt.Client, userdata: Any, mid: int) -> None:
-    """Callback triggered when message is published."""
-    pass  # silent on publish
+    pass
+
 
 def on_disconnect(client: mqtt.Client, userdata: Any, rc: int) -> None:
-    """Callback triggered when client disconnects from AWS IoT Core."""
-    logger.warning("Disconnected from AWS IoT Core (rc=%d)", rc)
+    logger.warning(f"Disconnected from MQTT broker (rc={rc})")
+
 
 # ── Setup MQTT ────────────────────────────────────
-def setup_mqtt() -> mqtt.Client:
-    """
-    Configure Paho MQTT client with certificates for mutual authentication TLS.
-    
-    Returns:
-        mqtt.Client: Initialized and configured MQTT client.
-    """
+def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
+    """Configure Paho MQTT client supporting both AWS IoT Core mTLS and local testing."""
     client = mqtt.Client(client_id=DRONE_ID)
-    client.on_connect    = on_connect
-    client.on_publish    = on_publish
+    client.on_connect = on_connect
+    client.on_publish = on_publish
     client.on_disconnect = on_disconnect
-    client.tls_set(
-        ca_certs    = ROOT_CA,
-        certfile    = CERT_FILE,
-        keyfile     = KEY_FILE,
-        tls_version = ssl.PROTOCOL_TLSv1_2
-    )
+
+    if use_tls and os.path.exists(ROOT_CA) and os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
+        logger.info("Enabling mTLS with client certificates")
+        client.tls_set(
+            ca_certs=ROOT_CA,
+            certfile=CERT_FILE,
+            keyfile=KEY_FILE,
+            tls_version=ssl.PROTOCOL_TLSv1_2,
+        )
+    else:
+        logger.info("Starting in standard MQTT mode without TLS (local mode)")
+
     return client
 
-# ── Main ──────────────────────────────────────────
-def main():
-    logger.info("Drone Telemetry Publisher Starting...")
-    logger.info("Configuration: DroneID=%s, Endpoint=%s, Topic=%s, Interval=%ds", 
-                DRONE_ID, AWS_IOT_ENDPOINT, MQTT_TOPIC, SEND_INTERVAL)
 
-    drone  = DroneSimulator()
-    client = setup_mqtt()
+# ── Main ──────────────────────────────────────────
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Drone Telemetry Publisher with 6-DoF Physics")
+    parser.add_argument("--fault", type=str, choices=["none", "gps_jump", "rotor_stall", "battery_runaway", "geofence_breach"], default="none", help="Inject fault into flight")
+    parser.add_argument("--interval", type=int, default=SEND_INTERVAL, help="Publish interval in seconds")
+    parser.add_argument("--local", action="store_true", help="Connect to local Mosquitto broker on localhost:1883")
+    args = parser.parse_args()
+
+    endpoint = "localhost" if args.local else AWS_IOT_ENDPOINT
+    port = 1883 if args.local else 8883
+    use_tls = not args.local
+
+    logger.info("Drone Telemetry Publisher Starting...")
+    logger.info(f"Target: {endpoint}:{port} | DroneID: {DRONE_ID} | Interval: {args.interval}s")
+
+    drone = DroneSimulator()
+    if args.fault != "none":
+        drone.inject_fault(args.fault)
+
+    client = setup_mqtt(use_tls=use_tls)
 
     try:
-        # Robust initial connection retry logic
         connected = False
         delay = 1
-        max_delay = 60
-        
+        max_delay = 30
+
         while not connected:
             try:
-                logger.info("Connecting to AWS IoT Core at %s:8883...", AWS_IOT_ENDPOINT)
-                client.connect(AWS_IOT_ENDPOINT, port=8883, keepalive=60)
+                logger.info(f"Connecting to broker at {endpoint}:{port}...")
+                client.connect(endpoint, port=port, keepalive=60)
                 connected = True
             except Exception as e:
-                logger.error("Initial connection failed: %s. Retrying in %ds...", e, delay)
+                logger.error(f"Connection failed: {e}. Retrying in {delay}s...")
                 time.sleep(delay)
                 delay = min(delay * 2, max_delay)
 
         client.loop_start()
 
         while True:
-            telemetry    = drone.update()
+            telemetry = drone.update()
             payload_json = json.dumps(telemetry)
             client.publish(MQTT_TOPIC, payload_json, qos=1)
 
-            logger.info("Published telemetry: Mode=%s, GPS=%.6f,%.6f, Alt=%.2fm, Battery=%.1f%%", 
-                        telemetry['flight_mode'], telemetry['latitude'], telemetry['longitude'], 
-                        telemetry['altitude_m'], telemetry['battery_pct'])
+            logger.info(
+                f"Seq={telemetry['seq']} | Mode={telemetry['flight_mode']} | "
+                f"GPS=({telemetry['latitude']}, {telemetry['longitude']}) | "
+                f"Alt={telemetry['altitude_m']}m | Speed={telemetry['speed_kmh']}km/h | "
+                f"Batt={telemetry['battery_pct']}% ({telemetry['battery_voltage_v']}V, {telemetry['battery_temp_c']}°C)"
+            )
 
-            time.sleep(SEND_INTERVAL)
+            time.sleep(args.interval)
 
     except KeyboardInterrupt:
         logger.info("Stopping drone publisher...")
         client.loop_stop()
         client.disconnect()
         logger.info("Disconnected cleanly.")
+
 
 if __name__ == "__main__":
     main()
