@@ -18,14 +18,16 @@ MQTT_TOPIC = os.getenv("MQTT_TOPIC", "drones/telemetry")
 DRONE_ID = os.getenv("DRONE_ID", "DRONE-001")
 
 # Certificate paths
-CERT_DIR  = os.getenv("CERT_DIR", "./certs")
-ROOT_CA   = os.getenv("ROOT_CA", f"{CERT_DIR}/AmazonRootCA1.pem")
+CERT_DIR = os.getenv("CERT_DIR", "./certs")
+ROOT_CA = os.getenv("ROOT_CA", f"{CERT_DIR}/AmazonRootCA1.pem")
 CERT_FILE = os.getenv("CERT_FILE", f"{CERT_DIR}/device-certificate.pem.crt")
-KEY_FILE  = os.getenv("KEY_FILE", f"{CERT_DIR}/private.pem.key")
+KEY_FILE = os.getenv("KEY_FILE", f"{CERT_DIR}/private.pem.key")
 
 # Simulation settings
-SEND_INTERVAL = int(os.getenv("SEND_INTERVAL", "2"))       # Send telemetry every 2 seconds
-SIMULATE_FLIGHT = os.getenv("SIMULATE_FLIGHT", "True").lower() == "true"  # True = simulate GPS movement
+SEND_INTERVAL = int(os.getenv("SEND_INTERVAL", "2"))  # Send telemetry every 2 seconds
+SIMULATE_FLIGHT = (
+    os.getenv("SIMULATE_FLIGHT", "True").lower() == "true"
+)  # True = simulate GPS movement
 
 # Starting GPS coordinates (Kochi, Kerala)
 START_LAT = float(os.getenv("START_LAT", "10.8505"))
@@ -36,4 +38,3 @@ S3_BUCKET = os.getenv("S3_BUCKET", "drone-telemetry-data")
 
 # Kinesis stream name
 KINESIS_STREAM = os.getenv("KINESIS_STREAM", "DroneDataStream")
-

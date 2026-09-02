@@ -109,8 +109,8 @@ class TestSensorAnomalyEngine(unittest.TestCase):
             "device_id": "test-sensor-unit",
             "timestamp": "2026-09-02T09:00:00Z",
             "temperature": 52.0,  # Critical High Temp
-            "humidity": 3.0,     # Critical Low Humidity
-            "pressure": 1013.25, # Normal Pressure
+            "humidity": 3.0,  # Critical Low Humidity
+            "pressure": 1013.25,  # Normal Pressure
         }
         anomalies = self.composite.analyze(payload)
         self.assertGreaterEqual(len(anomalies), 2)

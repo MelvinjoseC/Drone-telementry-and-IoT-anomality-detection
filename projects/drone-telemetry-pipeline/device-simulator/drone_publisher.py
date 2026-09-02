@@ -18,13 +18,10 @@ import argparse
 from datetime import datetime, timezone
 import json
 import logging
-import math
 import os
-import random
 import ssl
-import sys
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -52,10 +49,9 @@ from config import (
 )
 
 try:
-    from physics_engine import DronePhysicsEngine, FaultType, FlightMode
+    from physics_engine import DronePhysicsEngine, FaultType
 except ImportError:
-    # If imported from root
-    from .physics_engine import DronePhysicsEngine, FaultType, FlightMode
+    from .physics_engine import DronePhysicsEngine, FaultType
 
 
 # ── Drone Simulator Wrapper ────────────────────────
@@ -158,7 +154,13 @@ def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
 # ── Main ──────────────────────────────────────────
 def main() -> None:
     parser = argparse.ArgumentParser(description="Drone Telemetry Publisher with 6-DoF Physics")
-    parser.add_argument("--fault", type=str, choices=["none", "gps_jump", "rotor_stall", "battery_runaway", "geofence_breach"], default="none", help="Inject fault into flight")
+    parser.add_argument(
+        "--fault",
+        type=str,
+        choices=["none", "gps_jump", "rotor_stall", "battery_runaway", "geofence_breach"],
+        default="none",
+        help="Inject fault into flight",
+    )
     parser.add_argument("--interval", type=int, default=SEND_INTERVAL, help="Publish interval in seconds")
     parser.add_argument("--local", action="store_true", help="Connect to local Mosquitto broker on localhost:1883")
     args = parser.parse_args()

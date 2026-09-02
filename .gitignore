@@ -30,6 +30,7 @@ venv.bak/
 .env
 .env.local
 .env.*
+!.env.example
 
 # Certificates & Keys (Do not commit private keys)
 **/certs/*.pem

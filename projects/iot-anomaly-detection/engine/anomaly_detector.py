@@ -43,7 +43,7 @@ class AnomalyResult:
     detector: str
     anomaly_type: str
     severity: AnomalySeverity
-    score: float  # 0.0 to 1.0 confidence score
+    score: float
     description: str
     recommendation: str
 
@@ -132,7 +132,7 @@ class StaticThresholdDetector:
                 severity=AnomalySeverity.WARNING,
                 score=0.75,
                 description=f"{sensor.capitalize()} ({value}{unit}) fell below warning threshold ({lim['warning_min']}{unit}).",
-                recommendation=f"Monitor sensor trend closely for persistent deviation.",
+                recommendation="Monitor sensor trend closely for persistent deviation.",
             )
 
         return None
@@ -145,7 +145,6 @@ class ZScoreAnomalyDetector:
     def __init__(self, window_size: int = 30, z_threshold: float = 3.0) -> None:
         self.window_size = window_size
         self.z_threshold = z_threshold
-        # Keyed by (device_id, sensor)
         self.history: Dict[str, Deque[float]] = {}
 
     def update_and_evaluate(
@@ -158,7 +157,6 @@ class ZScoreAnomalyDetector:
         buf = self.history[key]
         buf.append(value)
 
-        # Minimum observations needed for statistical validity
         if len(buf) < 10:
             return None
 
@@ -182,7 +180,7 @@ class ZScoreAnomalyDetector:
                 anomaly_type=f"STATISTICAL_OUTLIER_{sensor.upper()}",
                 severity=severity,
                 score=confidence,
-                description=f"{sensor.capitalize()} reading ({value}{unit}) deviated by {z_score:.2f} standard deviations (Mean={mean:.2f}, StdDev={std_dev:.2f}).",
+                description=f"{sensor.capitalize()} reading ({value}{unit}) deviated by {z_score:.2f} standard deviations.",
                 recommendation="Investigate transient interference or abrupt process state change.",
             )
 
@@ -197,9 +195,9 @@ class RateOfChangeDetector:
     """Detects physically impossible or sharp sudden rate-of-change surges between consecutive samples."""
 
     DEFAULT_MAX_RATES = {
-        "temperature": 15.0,  # Max degrees C per sample
-        "humidity": 35.0,     # Max % humidity per sample
-        "pressure": 50.0,     # Max hPa per sample
+        "temperature": 15.0,
+        "humidity": 35.0,
+        "pressure": 50.0,
     }
 
     def __init__(self, max_delta_per_step: Optional[Dict[str, float]] = None) -> None:
@@ -270,7 +268,6 @@ class EWMADriftDetector:
         new_ewma = self.alpha * value + (1.0 - self.alpha) * prev_ewma
         self.ewma_values[key] = new_ewma
 
-        # Only check drift after enough observations
         if self.count[key] < 10:
             return None
 

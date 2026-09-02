@@ -8,6 +8,7 @@ Integration test suite for FastAPI Telemetry & WebSocket Gateway endpoints.
 import os
 import sys
 import unittest
+
 from fastapi.testclient import TestClient
 
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))

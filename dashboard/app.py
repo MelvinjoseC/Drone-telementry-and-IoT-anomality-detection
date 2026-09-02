@@ -13,13 +13,10 @@ Features:
 """
 
 from datetime import datetime, timezone
-import json
 import math
-import os
 import random
-import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -102,7 +99,6 @@ def generate_sample_drone_data(tick: int, fault: str) -> Dict[str, Any]:
     v_speed = 0.5 * math.cos(tick * 0.2)
     pitch = -3.0 + random.uniform(-1, 1)
     roll = 4.0 * math.sin(angle)
-    yaw_rate = 5.0
     heading = (tick * 6) % 360
 
     m1 = 5500 + random.uniform(-50, 50)

@@ -16,11 +16,10 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import random
 import socket
-import ssl
 import sys
 import time
-from typing import Any, Dict, List
 
 # Ensure safe terminal encoding on Windows
 if hasattr(sys.stdout, "reconfigure"):
@@ -40,7 +39,6 @@ for d in [root_dir, drone_sim_dir, iot_engine_dir]:
 
 try:
     import urllib.request
-    import urllib.error
 except ImportError:
     pass
 
@@ -101,8 +99,6 @@ def cmd_sensor_stream(args: argparse.Namespace) -> None:
     print(f"{'TIME':<10} | {'TEMP(C)':<10} | {'HUMI(%)':<10} | {'PRESS(hPa)':<12} | {'STATUS'}")
     print("-" * 75)
 
-    import random
-
     for i in range(args.count):
         t = round(random.uniform(22.0, 31.0), 2)
         h = round(random.uniform(45.0, 70.0), 2)
@@ -136,10 +132,14 @@ def cmd_sensor_stream(args: argparse.Namespace) -> None:
 def cmd_gateway_health(args: argparse.Namespace) -> None:
     print_banner()
     url = f"{args.url}/healthz"
+    if not (url.startswith("http://") or url.startswith("https://")):
+        print(f"[X] Invalid URL schema: {url}")
+        return
+
     print(f"[*] Probing Gateway Health at {url}...")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "IoT-CLI/2.0"})
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=5) as response:  # nosec B310
             if response.status == 200:
                 data = json.loads(response.read().decode("utf-8"))
                 print("[+] Gateway is ONLINE and HEALTHY:")
@@ -148,7 +148,7 @@ def cmd_gateway_health(args: argparse.Namespace) -> None:
                 print(f"[X] Gateway returned non-200 status: {response.status}")
     except Exception as e:
         print(f"[X] Gateway probe failed: {e}")
-        print("    Ensure FastAPI gateway is running (`docker compose up api-gateway` or `uvicorn services.api_gateway.main:app`)")
+        print("    Ensure FastAPI gateway is running (`uvicorn services.api_gateway.main:app`)")
 
 
 # ── Command: broker ping ──────────────────────────
@@ -179,7 +179,12 @@ def main() -> None:
     p_fly.add_argument("--speed", type=float, default=45.0, help="Cruise Speed (km/h)")
     p_fly.add_argument("--steps", type=int, default=15, help="Number of telemetry steps to simulate")
     p_fly.add_argument("--delay", type=float, default=0.5, help="Delay between steps in seconds")
-    p_fly.add_argument("--fault", choices=["none", "gps_jump", "rotor_stall", "battery_runaway", "geofence_breach"], default="none", help="Inject fault")
+    p_fly.add_argument(
+        "--fault",
+        choices=["none", "gps_jump", "rotor_stall", "battery_runaway", "geofence_breach"],
+        default="none",
+        help="Inject fault",
+    )
 
     # sensor stream
     p_sensor = subparsers.add_parser("sensor-stream", help="Stream environmental sensor telemetry")

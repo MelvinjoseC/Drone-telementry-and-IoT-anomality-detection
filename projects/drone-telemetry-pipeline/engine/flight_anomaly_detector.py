@@ -12,11 +12,10 @@ Detects:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass
 from enum import Enum
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 
 class FlightAnomalySeverity(str, Enum):
@@ -42,7 +41,7 @@ class Geofence:
     center_lon: float = -122.4194
     max_radius_meters: float = 2500.0  # 2.5 km radius
     min_altitude_m: float = 0.0
-    max_altitude_m: float = 130.0      # FAA Part 107 ~120m/400ft ceiling + margin
+    max_altitude_m: float = 130.0  # FAA Part 107 ~120m/400ft ceiling + margin
 
 
 class CompositeFlightAnomalyDetector:
@@ -63,10 +62,7 @@ class CompositeFlightAnomalyDetector:
         delta_phi = math.radians(lat2 - lat1)
         delta_lambda = math.radians(lon2 - lon1)
 
-        a = (
-            math.sin(delta_phi / 2.0) ** 2
-            + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
-        )
+        a = math.sin(delta_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return R * c
 
@@ -85,18 +81,14 @@ class CompositeFlightAnomalyDetector:
         lat = float(telemetry.get("latitude", 0.0))
         lon = float(telemetry.get("longitude", 0.0))
         alt = float(telemetry.get("altitude_m", 0.0))
-        speed = float(telemetry.get("speed_kmh", 0.0))
         v_speed = float(telemetry.get("vertical_speed_mps", 0.0))
         pitch = float(telemetry.get("pitch_deg", 0.0))
         roll = float(telemetry.get("roll_deg", 0.0))
         battery_pct = float(telemetry.get("battery_pct", 100.0))
-        battery_voltage = float(telemetry.get("battery_voltage_v", 15.0))
         battery_temp = float(telemetry.get("battery_temp_c", 25.0))
 
         # ── 1. Geofence Boundary Check ────────────
-        dist_from_center = self._haversine_distance(
-            self.geofence.center_lat, self.geofence.center_lon, lat, lon
-        )
+        dist_from_center = self._haversine_distance(self.geofence.center_lat, self.geofence.center_lon, lat, lon)
         if dist_from_center > self.geofence.max_radius_meters:
             anomalies.append(
                 FlightAnomaly(
@@ -105,7 +97,7 @@ class CompositeFlightAnomalyDetector:
                     metric="distance_from_base_m",
                     observed_value=round(dist_from_center, 1),
                     threshold=self.geofence.max_radius_meters,
-                    message=f"Drone position ({lat:.6f}, {lon:.6f}) breached lateral perimeter ({dist_from_center:.1f}m > {self.geofence.max_radius_meters}m).",
+                    message=f"Drone breached lateral perimeter ({dist_from_center:.1f}m > {self.geofence.max_radius_meters}m).",
                     action_required="Initiate automated Return-To-Home (RTH) immediately.",
                 )
             )
@@ -183,12 +175,9 @@ class CompositeFlightAnomalyDetector:
             prev = self.last_states[drone_id]
             prev_lat = prev["lat"]
             prev_lon = prev["lon"]
-            prev_time_str = prev.get("timestamp", "")
 
-            # Calculate displacement jump
             displacement_m = self._haversine_distance(prev_lat, prev_lon, lat, lon)
 
-            # Check for unreasonable teleportation (> 150 km/h = 41.6 m/s)
             if displacement_m > 60.0:
                 anomalies.append(
                     FlightAnomaly(
@@ -197,7 +186,7 @@ class CompositeFlightAnomalyDetector:
                         metric="step_displacement_m",
                         observed_value=round(displacement_m, 1),
                         threshold=60.0,
-                        message=f"Unrealistic spatial jump of {displacement_m:.1f}m detected between consecutive telemetry frames.",
+                        message=f"Unrealistic spatial jump of {displacement_m:.1f}m detected between frames.",
                         action_required="Cross-reference with inertial measurement unit (IMU) dead reckoning.",
                     )
                 )

@@ -30,7 +30,12 @@ class TestDroneFlightEngine(unittest.TestCase):
     def setUp(self):
         self.physics = DronePhysicsEngine(start_lat=37.7749, start_lon=-122.4194)
         self.safety_detector = CompositeFlightAnomalyDetector(
-            geofence=Geofence(center_lat=37.7749, center_lon=-122.4194, max_radius_meters=2000.0, max_altitude_m=125.0)
+            geofence=Geofence(
+                center_lat=37.7749,
+                center_lon=-122.4194,
+                max_radius_meters=2000.0,
+                max_altitude_m=125.0,
+            )
         )
 
     def test_physics_takeoff_and_stabilization(self):
@@ -104,7 +109,7 @@ class TestDroneFlightEngine(unittest.TestCase):
             "altitude_m": 80.0,
             "speed_kmh": 20.0,
             "vertical_speed_mps": -12.5,  # Freefall
-            "pitch_deg": 52.0,            # Severe tilt
+            "pitch_deg": 52.0,  # Severe tilt
             "roll_deg": 10.0,
             "battery_pct": 75.0,
         }

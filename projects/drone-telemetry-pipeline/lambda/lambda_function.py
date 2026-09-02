@@ -13,12 +13,13 @@ Author  : Melvin Chacko Jose
 """
 
 import base64
-from datetime import datetime, timezone
 import json
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
 import boto3
 
 # Add engine path to sys.path
@@ -29,6 +30,7 @@ if parent_dir not in sys.path:
 
 try:
     from engine.flight_anomaly_detector import CompositeFlightAnomalyDetector
+
     _flight_detector: Optional[CompositeFlightAnomalyDetector] = CompositeFlightAnomalyDetector()
 except ImportError:
     _flight_detector = None
@@ -184,7 +186,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             logger.error(f"Failed to process Kinesis record: {str(e)}", exc_info=True)
             error_count += 1
 
-    logger.info(f"Batch completed: {success_count} succeeded, {error_count} failed, {anomaly_records_count} anomalies")
+    logger.info(
+        f"Batch completed: {success_count} succeeded, {error_count} failed, {anomaly_records_count} anomalies"
+    )
 
     return {
         "statusCode": 200 if error_count == 0 else 207,

@@ -15,7 +15,6 @@ import logging
 import os
 import random
 import ssl
-import sys
 import time
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
@@ -142,7 +141,9 @@ def main() -> None:
     use_tls = not args.local
 
     logger.info("IoT Anomaly Detection Publisher Starting...")
-    logger.info(f"Target: {endpoint}:{port} | Device: {DEVICE_NAME} | Mode: {'Real Sensor' if USE_REAL_SENSOR else 'Simulation'}")
+    logger.info(
+        f"Target: {endpoint}:{port} | Device: {DEVICE_NAME} | Mode: {'Real Sensor' if USE_REAL_SENSOR else 'Simulation'}"
+    )
 
     client = setup_mqtt(use_tls=use_tls)
 

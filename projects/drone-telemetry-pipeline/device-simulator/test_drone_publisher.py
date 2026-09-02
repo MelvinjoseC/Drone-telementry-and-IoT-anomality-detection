@@ -1,5 +1,3 @@
-import base64
-import json
 import os
 import sys
 import unittest
@@ -15,7 +13,6 @@ sys.modules["paho.mqtt"] = MagicMock()
 sys.modules["paho.mqtt.client"] = mock_mqtt
 
 import drone_publisher
-from physics_engine import FaultType, FlightMode
 
 
 class TestDronePublisher(unittest.TestCase):
@@ -30,7 +27,6 @@ class TestDronePublisher(unittest.TestCase):
         self.assertEqual(self.simulator.speed, 0.0)
 
     def test_drone_simulator_takeoff_and_flight_dynamics(self):
-        # Update first tick
         data = self.simulator.update()
         self.assertEqual(data["flight_mode"], "TAKEOFF")
         self.assertGreater(data["altitude_m"], 0.0)
@@ -42,7 +38,6 @@ class TestDronePublisher(unittest.TestCase):
         self.assertIn("battery_temp_c", data)
 
     def test_drone_simulator_transition_to_mission(self):
-        # Advance through takeoff until target altitude is reached
         for _ in range(35):
             data = self.simulator.update()
 
@@ -51,13 +46,11 @@ class TestDronePublisher(unittest.TestCase):
         self.assertEqual(data["status"], "flying")
 
     def test_drone_fault_injection(self):
-        # Inject GPS Jump fault
         self.simulator.inject_fault("gps_jump")
         data = self.simulator.update()
         self.assertEqual(data["active_fault"], "GPS_JUMP")
         self.assertEqual(data["status"], "fault_gps_jump")
 
-        # Inject Rotor Stall fault
         self.simulator.inject_fault("rotor_stall")
         data = self.simulator.update()
         self.assertEqual(data["active_fault"], "ROTOR_STALL")

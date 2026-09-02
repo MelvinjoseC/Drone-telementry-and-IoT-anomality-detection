@@ -18,7 +18,6 @@ Endpoints:
 
 from collections import deque
 from datetime import datetime, timezone
-import json
 import logging
 import os
 import sys
@@ -26,7 +25,7 @@ import time
 from typing import Any, Deque, Dict, List, Set
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import PlainTextResponse
 
 # Add project engine paths to sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -199,7 +198,7 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
 
     return IngestResponse(
         status="acknowledged",
-        message_id=f"drone-{payload.drone_id}-{int(time.time()*1000)}",
+        message_id=f"drone-{payload.drone_id}-{int(time.time() * 1000)}",
         is_anomaly=len(anomalies) > 0,
         anomalies=anomalies,
     )
@@ -249,7 +248,7 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
 
     return IngestResponse(
         status="acknowledged",
-        message_id=f"sensor-{payload.device_id}-{int(time.time()*1000)}",
+        message_id=f"sensor-{payload.device_id}-{int(time.time() * 1000)}",
         is_anomaly=len(anomalies) > 0,
         anomalies=anomalies,
     )
@@ -315,4 +314,6 @@ async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("services.api_gateway.main:app", host="0.0.0.0", port=8000, reload=True)
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run("services.api_gateway.main:app", host=host, port=port, reload=True)

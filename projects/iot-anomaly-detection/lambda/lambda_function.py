@@ -10,13 +10,14 @@ Author  : Melvin Chacko Jose
 ────────────────────────────────────────────────────────
 """
 
-from datetime import datetime, timezone
-from decimal import Decimal
 import json
 import logging
 import os
 import sys
+from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
+
 import boto3
 
 # Add engine path to sys.path if needed
@@ -27,6 +28,7 @@ if parent_dir not in sys.path:
 
 try:
     from engine.anomaly_detector import CompositeAnomalyDetector
+
     _composite_detector: Optional[CompositeAnomalyDetector] = CompositeAnomalyDetector()
 except ImportError:
     _composite_detector = None

@@ -33,8 +33,8 @@ mock_sns = MagicMock()
 mock_boto3.client.side_effect = lambda service, **kwargs: mock_s3 if service == "s3" else mock_sns
 mock_boto3.resource.side_effect = lambda service, **kwargs: mock_dynamodb
 
-from physics_engine import DronePhysicsEngine
 import lambda_function as drone_lambda
+from physics_engine import DronePhysicsEngine
 
 
 class TestPipelineEndToEnd(unittest.TestCase):
@@ -72,9 +72,7 @@ class TestPipelineEndToEnd(unittest.TestCase):
         raw_bytes = json.dumps(telemetry_payload).encode("utf-8")
         b64_data = base64.b64encode(raw_bytes).decode("utf-8")
         kinesis_event = {
-            "Records": [
-                {"kinesis": {"data": b64_data, "partitionKey": "DRONE-ALPHA"}}
-            ]
+            "Records": [{"kinesis": {"data": b64_data, "partitionKey": "DRONE-ALPHA"}}]
         }
 
         # 3. Invoke Drone Lambda Processor

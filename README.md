@@ -1,121 +1,210 @@
-# 🌐 AWS IoT Projects Collection
+# 🌐 Autonomous Drone Fleet Telemetry & Multi-Tier IoT Anomaly Detection Platform
 
-[![CI Data Pipeline](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml)
+[![CI/CD & DevSecOps](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection/actions/workflows/ci.yml)
+[![Python: 3.10 | 3.11 | 3.12](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.32+-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker&logoColor=white)](https://www.docker.com/)
+[![Terraform: AWS](https://img.shields.io/badge/Terraform-IaC%20AWS-7B42BC.svg?logo=terraform&logoColor=white)](https://www.terraform.io/)
+[![Security: Bandit](https://img.shields.io/badge/Security-Bandit%20SAST-black.svg)](https://github.com/PyCQA/bandit)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Welcome to the **AWS IoT Projects Collection**! This repository serves as a production-grade portfolio of real-world Internet of Things (IoT) cloud architectures. It demonstrates how to securely ingest, stream, process, store, and alert on real-time telemetry and sensor data from edge devices (like Raspberry Pi, drones, or ESP32) using Amazon Web Services (AWS) and modern DevOps practices.
+An enterprise-grade, event-driven streaming and telemetry analytics platform for **Autonomous Drone Fleets** and **Industrial IoT Sensors**. Features 6-Degrees-of-Freedom (6-DoF) flight simulation, multi-tier real-time statistical anomaly detection, interactive Streamlit Mission Control, high-throughput FastAPI/WebSocket gateways, and production-hardened Infrastructure-as-Code (IaC).
 
 ---
 
-## 🚀 Projects Included
+## 🏛️ System Architecture
 
-This repository contains two complete end-to-end IoT cloud pipelines:
+```mermaid
+graph TD
+    subgraph Edge & Flight Dynamics Layer
+        D1[🚁 Drone 6-DoF Physics Simulator<br/>Pitch / Roll / Yaw / 4-Motors / LiPo Sag] -->|mTLS MQTT 8883| IOT[🌐 AWS IoT Core]
+        S1[🌡️ IoT Environmental Sensors<br/>Temp / Humidity / Barometric Pressure] -->|mTLS MQTT 8883| IOT
+    end
 
-### 1. 🚨 [IoT Anomaly Detection System](./projects/iot-anomaly-detection)
-An intelligent environmental monitoring system that processes incoming sensor telemetry and triggers instant alerts when values exceed safe thresholds.
+    subgraph Streaming Telemetry Pipeline
+        IOT -->|Topic: 'drones/telemetry'| R1[⚙️ IoT Topic Rule]
+        R1 --> KIN[🌪️ Amazon Kinesis Data Stream]
+        KIN --> L1[⚡ Drone Telemetry Lambda]
+        L1 --> GEOFENCE[🛡️ Spatial-Temporal Safety Engine<br/>Geofencing & Freefall Detection]
+        GEOFENCE --> S3[🪣 Amazon S3 Partitioned Data Lake<br/>telemetry/YYYY/MM/DD/HH/]
+        L1 -.->|Dead Letter Queue| DLQ1[📬 SQS Drone DLQ]
+    end
 
-*   **Data Source:** Environmental sensors (Temperature, Humidity, Pressure).
-*   **Architecture:** AWS IoT Core → AWS Lambda → DynamoDB & SNS.
-*   **Key Feature:** Real-time anomaly detection with automated Email/SMS alerting.
-*   **Terraform IaC:** [`projects/iot-anomaly-detection/infrastructure/terraform/`](./projects/iot-anomaly-detection/infrastructure/terraform/)
+    subgraph IoT Anomaly Intelligence Pipeline
+        IOT -->|Topic: 'sensors/environment'| R2[⚙️ IoT Topic Rule]
+        R2 --> L2[⚡ Sensor Anomaly Lambda]
+        L2 --> ENGINE[🧠 Multi-Tier Anomaly Engine<br/>1. Static Bounds | 2. Z-Score<br/>3. Surge dx/dt | 4. EWMA Drift]
+        ENGINE --> DDB[(📦 DynamoDB Table<br/>Point-In-Time Recovery + KMS)]
+        ENGINE -->|Critical Alerts| SNS[📣 Amazon SNS Topic]
+        SNS --> NOTIFY[📧 Email / SMS Push Alerts]
+        R2 -.->|Error Action| DLQ2[📬 SQS Sensor DLQ]
+    end
 
-### 2. 🚁 [Drone Telemetry Data Pipeline](./projects/drone-telemetry-pipeline)
-A high-throughput telemetry ingestion pipeline built to buffer and process streaming data from a drone flight simulation.
-
-*   **Data Source:** Flight telemetry (GPS, Altitude, Speed, Battery, Flight Mode).
-*   **Architecture:** AWS IoT Core → Kinesis Data Streams → AWS Lambda → Amazon S3.
-*   **Key Feature:** High-speed streaming data ingestion, S3 partitioning, and visualization-ready storage.
-*   **Terraform IaC:** [`projects/drone-telemetry-pipeline/infrastructure/terraform/`](./projects/drone-telemetry-pipeline/infrastructure/terraform/)
+    subgraph Microservices & Mission Control
+        S3 & DDB --> API[🚀 FastAPI Telemetry Gateway<br/>REST APIs & WebSocket Broadcast]
+        API --> DASH[🖥️ Streamlit Mission Control 2.0<br/>Live Map / Gauges / Fault Injections]
+    end
+```
 
 ---
 
-## 🛠️ DevOps & Software Engineering Standards
+## 🚀 Key Features
 
-This project has been updated with modern DevOps standards:
-*   **Infrastructure as Code (IaC):** Complete Terraform configurations to provision all AWS resources automatically.
-*   **Containerization:** Multi-platform Dockerfiles for simulators and a root `docker-compose.yml` for unified local testing.
-*   **CI/CD Pipeline:** GitHub Actions workflow (`ci.yml`) performing automated code formatting, linting, type-checking, and unit tests.
-*   **Quality Assurance:** Code formatting via `black` and `isort`, linting via `flake8`, type-checking via `mypy`, and unit testing with mocked AWS integrations using `unittest` and `unittest.mock`.
-*   **Robust Simulators:** Upgraded with structured logging, configuration via environment variables, type safety, and exponential backoff MQTT reconnection logic.
+### 1. 🚁 6-DoF Autonomous Drone Physics Engine
+- **Flight Dynamics**: Simulates 6-Degrees-of-Freedom kinematics (Position, Ground Speed, Climb Rate, Pitch, Roll, Yaw rate).
+- **Quadcopter Motor Distribution**: Dynamic thrust calculation distributing RPMs across 4 brushless motors (0 – 8,000 RPM).
+- **Battery Chemical Model**: Simulates 4S LiPo discharge voltage curves (16.8V $\rightarrow$ 13.2V) and thermal dissipation under throttle load.
+- **Dynamic Fault Injection**: On-demand simulation of **GPS spoofing/jumps**, **rotor stalls**, **battery thermal runaways**, and **geofence breaches**.
+
+### 2. 🛡️ Spatial-Temporal Flight Safety & Anomaly Engine
+- **Geofencing**: Haversine distance tracking enforcing lateral perimeters and FAA Part 107 legal airspace altitude ceilings.
+- **Kinematic Anomaly Detection**: Instant identification of freefall descent ($v_z < -8.0\text{ m/s}$), excessive attitude tilt ($> 45^\circ$), and GPS teleportation glitches.
+
+### 3. 🧠 Multi-Tier IoT Environmental Anomaly Engine
+- **Tier 1: Static Thresholds**: Evaluates operational warning and critical limits for Temperature, Humidity, and Pressure.
+- **Tier 2: Rolling Z-Score Filter**: Evaluates statistical outliers ($Z = \frac{|x - \mu|}{\sigma} \ge 3.0\sigma$) over sliding observation windows.
+- **Tier 3: Rate-of-Change Surge Detector**: Evaluates first derivatives ($\frac{\Delta x}{\Delta t}$) to flag sudden physical spikes.
+- **Tier 4: EWMA Baseline Drift Tracker**: Monitors subtle long-term sensor degradation and calibration drift.
+
+### 4. 🖥️ Interactive Streamlit Mission Control UI
+- **Live Drone Fleet Map**: Real-time GPS tracking with waypoint navigation trails, altitude heatmaps, and geofence overlays.
+- **Flight Instruments**: Real-time Attitude Gauges, Ground Speed dials, Altitude profiles, and 4-motor RPM distribution bars.
+- **Multi-Sensor Charts**: Interactive Plotly time-series with highlighted safe operating bands.
+- **Live Anomaly Incident Feed**: Real-time event feed with severity tagging (INFO, WARNING, CRITICAL).
+
+### 5. 🚀 High-Throughput FastAPI & WebSocket Gateway
+- Direct HTTP ingestion endpoints for hybrid cloud edge nodes.
+- Real-time WebSocket broadcasting (`/ws/telemetry`) streaming live updates to connected mission control dashboards.
+- Prometheus metrics endpoint (`/metrics`) and `/healthz` uptime probes.
+- Auto-generated interactive OpenAPI Swagger documentation at `/docs`.
+
+### 6. 🏗️ Production-Hardened Infrastructure as Code (Terraform)
+- **Security & Encryption**: AWS KMS Customer Managed Keys (CMK) with automated key rotation encrypting S3, DynamoDB, SNS, and SQS.
+- **Reliability & Resilience**: SQS Dead Letter Queues (DLQs) for failed Kinesis batches and unhandled IoT events.
+- **Data Lifecycle**: S3 Lifecycle rules archiving telemetry to Glacier after 90 days.
+- **Observability**: CloudWatch Alarms for stream iterator lag, Lambda errors, and active AWS X-Ray distributed tracing.
 
 ---
 
 ## 📁 Repository Structure
 
 ```text
-iot-projects/
-├── .github/workflows/
-│   └── ci.yml                     # GitHub Actions CI pipeline
+├── .github/
+│   └── workflows/
+│       └── ci.yml                     # Multi-OS DevSecOps pipeline (Lint, SAST, Tests)
+├── dashboard/                         # Real-Time Streamlit Mission Control
+│   ├── app.py                         # Mission control UI application
+│   ├── Dockerfile                     # Container definition
+│   └── requirements.txt
+├── docker/
+│   └── mosquitto/
+│       └── mosquitto.conf             # Local Eclipse Mosquitto broker configuration
 ├── projects/
-│   ├── iot-anomaly-detection/     # Anomaly detection pipeline
-│   │   ├── device-simulator/      # Publisher simulator (Docker, config, tests)
-│   │   ├── lambda/                # Alert & processing logic (lambda, tests)
-│   │   └── infrastructure/        # Manual setup and Terraform IaC
-│   │
-│   └── drone-telemetry-pipeline/  # Drone telemetry pipeline
-│       ├── device-simulator/      # Drone simulator (Docker, config, tests)
-│       ├── lambda/                # Processing logic (lambda, tests)
-│       └── infrastructure/        # Manual setup and Terraform IaC
-├── docker-compose.yml             # Local multi-simulator runner
-├── pyproject.toml                 # Quality tool configurations (black, isort, mypy)
-└── .flake8                        # Linter configurations
+│   ├── drone-telemetry-pipeline/      # Drone streaming pipeline
+│   │   ├── device-simulator/          # 6-DoF Physics simulator & publisher
+│   │   ├── engine/                    # Spatial-temporal flight anomaly engine
+│   │   ├── lambda/                    # Kinesis stream processor Lambda
+│   │   ├── infrastructure/            # Terraform IaC & deployment guides
+│   │   └── docs/                      # Architecture & sequence diagrams
+│   └── iot-anomaly-detection/         # Environmental anomaly pipeline
+│       ├── device-simulator/          # Sensor simulator & mTLS publisher
+│       ├── engine/                    # Multi-tier statistical anomaly engine
+│       ├── lambda/                    # IoT Rule anomaly trigger Lambda
+│       ├── infrastructure/            # Terraform IaC & deployment guides
+│       └── docs/                      # Architecture & detection methodology
+├── services/
+│   └── api_gateway/                   # FastAPI REST & WebSocket microservice
+│       ├── main.py                    # App entrypoint & WebSocket broadcaster
+│       ├── models.py                  # Pydantic v2 schemas
+│       ├── Dockerfile
+│       └── requirements.txt
+├── tests/                             # Comprehensive test suites
+│   ├── unit/                          # Unit tests (Physics, Engines, Logic)
+│   └── integration/                   # Integration tests (FastAPI, E2E Streams)
+├── tools/
+│   └── iot_cli.py                     # Operator CLI for missions, faults, & telemetry
+├── docker-compose.yml                 # Local multi-service testbed
+├── Makefile                           # Developer task automation
+├── pyproject.toml                     # Black, Isort, Mypy, Pytest configurations
+└── README.md
 ```
 
 ---
 
-## 🚀 Quick Start & Local Execution
+## ⚡ Quick Start & Local Execution
 
-### 1. Run Simulators via Docker Compose
-
-Both publishers can be built and run concurrently using Docker.
+### Option 1: Run Full Local Stack via Docker Compose
+Run the entire microservices stack (Mosquitto MQTT broker, FastAPI Gateway, Streamlit Mission Control, and Simulators) locally with a single command:
 
 ```bash
 # Clone the repository
 git clone https://github.com/MelvinjoseC/Drone-telementry-and-IoT-anomality-detection.git
 cd Drone-telementry-and-IoT-anomality-detection
 
-# Provide AWS certificates inside:
-# - projects/iot-anomaly-detection/device-simulator/certs/
-# - projects/drone-telemetry-pipeline/device-simulator/certs/
-
-# Run the publishers
+# Launch all services
 docker compose up --build
 ```
 
-### 2. Run Local Quality Assurance Checks
+Access the interfaces:
+- **Streamlit Mission Control UI**: [http://localhost:8501](http://localhost:8501)
+- **FastAPI Gateway Swagger Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Prometheus Gateway Metrics**: [http://localhost:8000/metrics](http://localhost:8000/metrics)
+- **Eclipse Mosquitto Broker**: `localhost:1883`
 
-You can run local unit tests, formatters, and type checkers using python:
+---
+
+### Option 2: Run Operator CLI Tools
+Simulate flight missions or stream sensor telemetry directly from your terminal:
 
 ```bash
-# Install development dependencies
-pip install black flake8 isort mypy pytest paho-mqtt boto3 python-dotenv
+# Simulate a 6-DoF drone flight mission
+python tools/iot_cli.py drone-fly --steps 20 --speed 45
 
-# Run all unit tests
-python -m unittest discover -s projects -p "test_*.py"
+# Simulate a flight with an injected Rotor Stall fault
+python tools/iot_cli.py drone-fly --steps 20 --fault rotor_stall
 
-# Run styling/formatting checks
-black --check .
-isort --check-only .
-flake8 .
-mypy projects/
+# Stream environmental sensor telemetry with live anomaly alarms
+python tools/iot_cli.py sensor-stream --count 20 --inject-anomalies
 ```
 
-### 3. Provisioning AWS Resources with Terraform
+---
 
-Navigate to the terraform directory of the desired project:
+## 🧪 Testing & Quality Assurance
+
+Run the automated test suites, code formatting checks, static type analysis, and SAST security scans:
 
 ```bash
-cd projects/iot-anomaly-detection/infrastructure/terraform/
-# or cd projects/drone-telemetry-pipeline/infrastructure/terraform/
+# Run all unit and integration tests with coverage
+make test
+# OR: python -m pytest tests/ -v --cov=projects --cov=services --cov=tools
 
-# Initialize and validate
+# Run code style and type checkers
+make lint
+# OR: black --check . && isort --check-only . && flake8 . && mypy projects/ services/ tools/
+
+# Run Bandit SAST Security Vulnerability Scan
+make security-scan
+# OR: bandit -r projects/ services/ tools/ -ll
+```
+
+---
+
+## ☁️ Deploying to AWS via Terraform
+
+Each pipeline includes turnkey Terraform configurations to provision all AWS resources:
+
+```bash
+# 1. Deploy Drone Telemetry Streaming Pipeline
+cd projects/drone-telemetry-pipeline/infrastructure/terraform
 terraform init
-terraform validate
-
-# Review the execution plan
 terraform plan
+terraform apply
 
-# Apply changes to deploy
+# 2. Deploy IoT Environmental Anomaly Pipeline
+cd ../../../iot-anomaly-detection/infrastructure/terraform
+terraform init
+terraform plan
 terraform apply
 ```
 
@@ -124,10 +213,11 @@ terraform apply
 ## 👤 Author
 
 **Melvin Chacko Jose**
-*   **Email:** melvinjose025@gmail.com
-*   **GitHub:** [github.com/MelvinjoseC](https://github.com/MelvinjoseC)
+- **Email**: melvinjose025@gmail.com
+- **GitHub**: [@MelvinjoseC](https://github.com/MelvinjoseC)
 
 ---
 
 ## 📄 License
-This repository is licensed under the MIT License - see the LICENSE file for details.
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

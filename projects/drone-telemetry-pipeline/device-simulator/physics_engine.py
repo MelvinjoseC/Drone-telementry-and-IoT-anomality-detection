@@ -12,11 +12,11 @@ Simulates:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 import math
 import random
-from typing import Any, Dict, List, Optional
+from typing import List
 
 
 class FlightMode(str, Enum):
@@ -231,7 +231,7 @@ class DronePhysicsEngine:
         # ── Battery Chemical & Thermal Model ──────
         avg_rpm = sum(self.motor_rpms) / 4.0
         throttle_fraction = avg_rpm / 8000.0
-        self.battery_current = 2.0 + (throttle_fraction ** 2) * 35.0  # 2A to 37A draw
+        self.battery_current = 2.0 + (throttle_fraction ** 2) * 35.0
 
         drain_rate = (self.battery_current / 5000.0) * 100.0 * (dt / 36.0)
         self.battery_pct = max(self.battery_pct - drain_rate, 0.0)
@@ -244,20 +244,17 @@ class DronePhysicsEngine:
         alt_out = self.alt
 
         if self.active_fault == FaultType.GPS_JUMP:
-            # Inject sudden 5km coordinate jump
             lat_out += 0.045
             lon_out += 0.045
 
         elif self.active_fault == FaultType.ROTOR_STALL:
-            # Motor 3 completely stalls
             self.motor_rpms[2] = 0.0
-            self.roll = 35.0  # severe roll list
-            self.v_speed = -12.0  # rapid uncontrolled descent
+            self.roll = 35.0
+            self.v_speed = -12.0
             self.alt = max(self.alt + self.v_speed * dt, 0.0)
             alt_out = self.alt
 
         elif self.active_fault == FaultType.BATTERY_RUNAWAY:
-            # Rapid battery drain & thermal spike
             self.battery_pct = max(self.battery_pct - 5.0 * dt, 0.0)
             self.battery_temp = min(self.battery_temp + 8.0 * dt, 85.0)
 
