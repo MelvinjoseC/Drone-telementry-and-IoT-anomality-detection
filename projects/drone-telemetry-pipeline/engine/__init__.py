@@ -13,6 +13,12 @@ from .kalman_filter import (
     DroneExtendedKalmanFilter,
     EKFState,
 )
+from .swarm_engine import (
+    CollisionSeverity,
+    ProximityAlert,
+    SwarmCoordinationEngine,
+    SwarmMemberState,
+)
 
 __all__ = [
     "CompositeFlightAnomalyDetector",
@@ -22,4 +28,8 @@ __all__ = [
     "PolygonGeofence",
     "DroneExtendedKalmanFilter",
     "EKFState",
+    "SwarmCoordinationEngine",
+    "CollisionSeverity",
+    "ProximityAlert",
+    "SwarmMemberState",
 ]
