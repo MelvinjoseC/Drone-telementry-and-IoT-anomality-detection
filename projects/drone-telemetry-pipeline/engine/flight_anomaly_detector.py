@@ -12,10 +12,10 @@ Detects:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class FlightAnomalySeverity(str, Enum):
@@ -43,6 +43,60 @@ class Geofence:
     min_altitude_m: float = 0.0
     max_altitude_m: float = 130.0  # FAA Part 107 ~120m/400ft ceiling + margin
 
+@dataclass
+class PolygonGeofence:
+    """
+    3D Polyhedral Geofence definition for complex mission corridors and No-Fly Zones.
+    Uses Ray-Casting algorithm for 2D horizontal boundary containment and vertical altitude bounds.
+    """
+    name: str = "Mission-Corridor"
+    vertices: List[Tuple[float, float]] = field(default_factory=list)  # [(lat, lon), ...]
+    min_altitude_m: float = 0.0
+    max_altitude_m: float = 120.0
+    is_keep_out: bool = False  # True for No-Fly Zone (NFZ), False for Keep-In corridor
+
+    def contains_point_2d(self, lat: float, lon: float) -> bool:
+        """Ray-casting algorithm (crossing number) to test if point is inside polygon."""
+        if len(self.vertices) < 3:
+            return True  # Degenerate polygon treated as unbounded
+
+        inside = False
+        n = len(self.vertices)
+        j = n - 1
+        for i in range(n):
+            lat_i, lon_i = self.vertices[i]
+            lat_j, lon_j = self.vertices[j]
+
+            # Check if point ray crosses edge
+            if ((lon_i > lon) != (lon_j > lon)) and (
+                lat < (lat_j - lat_i) * (lon - lon_i) / (lon_j - lon_i + 1e-12) + lat_i
+            ):
+                inside = not inside
+            j = i
+        return inside
+
+    def evaluate_3d(self, lat: float, lon: float, alt: float) -> Tuple[bool, Optional[str]]:
+        """
+        Returns (is_breached, reason_message).
+        """
+        inside_2d = self.contains_point_2d(lat, lon)
+
+        if self.is_keep_out:
+            # For NFZ, breach occurs if inside horizontal perimeter and inside altitude envelope
+            if inside_2d and (self.min_altitude_m <= alt <= self.max_altitude_m):
+                return True, f"Drone intruded into restricted No-Fly Zone (NFZ): {self.name}"
+            return False, None
+        else:
+            # For Keep-In corridor, breach occurs if outside polygon or outside altitude floor/ceiling
+            if not inside_2d:
+                return True, f"Drone strayed outside authorized flight corridor: {self.name}"
+            if alt < self.min_altitude_m:
+                return True, f"Drone breached corridor floor ({alt:.1f}m < {self.min_altitude_m}m)"
+            if alt > self.max_altitude_m:
+                return True, f"Drone breached corridor ceiling ({alt:.1f}m > {self.max_altitude_m}m)"
+            return False, None
+
+
 
 class CompositeFlightAnomalyDetector:
     """
@@ -50,8 +104,13 @@ class CompositeFlightAnomalyDetector:
     kinematic constraints, and geofencing limits.
     """
 
-    def __init__(self, geofence: Optional[Geofence] = None) -> None:
+    def __init__(
+        self,
+        geofence: Optional[Geofence] = None,
+        polygon_geofences: Optional[List[PolygonGeofence]] = None,
+    ) -> None:
         self.geofence = geofence or Geofence()
+        self.polygon_geofences = polygon_geofences or []
         self.last_states: Dict[str, Dict[str, Any]] = {}
 
     def _haversine_distance(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -114,6 +173,22 @@ class CompositeFlightAnomalyDetector:
                     action_required="Descend to safe operating ceiling immediately.",
                 )
             )
+
+        # ── 1b. 3D Polygonal & Corridors / NFZs ───
+        for poly in self.polygon_geofences:
+            breached, reason = poly.evaluate_3d(lat, lon, alt)
+            if breached:
+                anomalies.append(
+                    FlightAnomaly(
+                        anomaly_type="POLYGON_GEOFENCE_BREACH" if not poly.is_keep_out else "NO_FLY_ZONE_INTRUSION",
+                        severity=FlightAnomalySeverity.CRITICAL,
+                        metric="poly_containment",
+                        observed_value=0.0,
+                        threshold=1.0,
+                        message=reason or "Polygon geofence violation",
+                        action_required="Emergency Return-To-Base or immediate hover-and-land.",
+                    )
+                )
 
         # ── 2. Kinematic & Freefall Checks ────────
         if v_speed < -8.0 and alt > 5.0:

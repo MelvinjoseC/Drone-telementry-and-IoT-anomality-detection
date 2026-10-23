@@ -22,6 +22,7 @@ from flight_anomaly_detector import (
     CompositeFlightAnomalyDetector,
     FlightAnomalySeverity,
     Geofence,
+    PolygonGeofence,
 )
 from physics_engine import DronePhysicsEngine, FaultType, FlightMode
 
@@ -139,6 +140,60 @@ class TestDroneFlightEngine(unittest.TestCase):
         # Attempt massive 100km teleportation jump
         rejected = ekf.update_gps(lat=38.7749, lon=-122.4194, alt=100.0)
         self.assertFalse(rejected)  # Must be rejected by innovation gating
+
+
+    def test_polygon_geofence_containment_and_breach(self):
+        # Define a square flight corridor around SF
+        # [ (37.77, -122.42), (37.78, -122.42), (37.78, -122.41), (37.77, -122.41) ]
+        corridor = PolygonGeofence(
+            name="Downtown-Corridor",
+            vertices=[
+                (37.770, -122.420),
+                (37.780, -122.420),
+                (37.780, -122.410),
+                (37.770, -122.410),
+            ],
+            min_altitude_m=10.0,
+            max_altitude_m=100.0,
+            is_keep_out=False,
+        )
+
+        # Inside corridor
+        breach, _ = corridor.evaluate_3d(lat=37.775, lon=-122.415, alt=50.0)
+        self.assertFalse(breach)
+
+        # Outside polygon horizontally
+        breach_horiz, msg = corridor.evaluate_3d(lat=37.790, lon=-122.415, alt=50.0)
+        self.assertTrue(breach_horiz)
+        self.assertIn("strayed outside", msg)
+
+        # Inside polygon but breaching altitude ceiling
+        breach_ceil, msg_ceil = corridor.evaluate_3d(lat=37.775, lon=-122.415, alt=120.0)
+        self.assertTrue(breach_ceil)
+        self.assertIn("breached corridor ceiling", msg_ceil)
+
+    def test_polygon_no_fly_zone_intrusion(self):
+        nfz = PolygonGeofence(
+            name="Airport-NFZ",
+            vertices=[
+                (37.610, -122.390),
+                (37.630, -122.390),
+                (37.630, -122.370),
+                (37.610, -122.370),
+            ],
+            min_altitude_m=0.0,
+            max_altitude_m=400.0,
+            is_keep_out=True,
+        )
+
+        # Clear of NFZ
+        breach_clear, _ = nfz.evaluate_3d(lat=37.700, lon=-122.400, alt=50.0)
+        self.assertFalse(breach_clear)
+
+        # Intrusion into NFZ
+        breach_intrus, msg = nfz.evaluate_3d(lat=37.620, lon=-122.380, alt=100.0)
+        self.assertTrue(breach_intrus)
+        self.assertIn("restricted No-Fly Zone", msg)
 
 if __name__ == "__main__":
     unittest.main()

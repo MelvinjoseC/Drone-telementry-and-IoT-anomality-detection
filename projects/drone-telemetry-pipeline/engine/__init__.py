@@ -7,6 +7,7 @@ from .flight_anomaly_detector import (
     FlightAnomaly,
     FlightAnomalySeverity,
     Geofence,
+    PolygonGeofence,
 )
 from .kalman_filter import (
     DroneExtendedKalmanFilter,
@@ -18,6 +19,7 @@ __all__ = [
     "FlightAnomaly",
     "FlightAnomalySeverity",
     "Geofence",
+    "PolygonGeofence",
     "DroneExtendedKalmanFilter",
     "EKFState",
 ]

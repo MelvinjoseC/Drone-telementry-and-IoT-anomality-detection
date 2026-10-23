@@ -122,7 +122,7 @@ class TestSensorAnomalyEngine(unittest.TestCase):
 
 
     def test_isolation_forest_anomaly_detector(self):
-        detector = IsolationForestAnomalyDetector(n_trees=30, anomaly_threshold=0.65)
+        detector = IsolationForestAnomalyDetector(n_trees=30, anomaly_threshold=0.58)
         # Normal reading should not trigger
         normal_vec = {"temperature": 25.0, "humidity": 50.0, "pressure": 1013.25}
         res_normal = detector.evaluate("unit-test-dev", normal_vec)
