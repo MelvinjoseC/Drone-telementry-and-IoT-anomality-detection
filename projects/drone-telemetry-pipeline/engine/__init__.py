@@ -8,10 +8,16 @@ from .flight_anomaly_detector import (
     FlightAnomalySeverity,
     Geofence,
 )
+from .kalman_filter import (
+    DroneExtendedKalmanFilter,
+    EKFState,
+)
 
 __all__ = [
     "CompositeFlightAnomalyDetector",
     "FlightAnomaly",
     "FlightAnomalySeverity",
     "Geofence",
+    "DroneExtendedKalmanFilter",
+    "EKFState",
 ]

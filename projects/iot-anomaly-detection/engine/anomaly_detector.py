@@ -329,7 +329,7 @@ class IsolationForestAnomalyDetector:
         self,
         n_trees: int = 20,
         subsample_size: int = 64,
-        anomaly_threshold: float = 0.68,
+        anomaly_threshold: float = 0.60,
         min_samples_to_train: int = 15,
     ) -> None:
         self.n_trees = n_trees

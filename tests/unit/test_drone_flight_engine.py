@@ -17,6 +17,7 @@ for d in [drone_sim_dir, drone_engine_dir]:
     if d not in sys.path:
         sys.path.append(d)
 
+from kalman_filter import DroneExtendedKalmanFilter, EKFState
 from flight_anomaly_detector import (
     CompositeFlightAnomalyDetector,
     FlightAnomalySeverity,
@@ -118,6 +119,26 @@ class TestDroneFlightEngine(unittest.TestCase):
         self.assertIn("FREEFALL_UNCONTROLLED_DESCENT", anomaly_types)
         self.assertIn("EXCESSIVE_ATTITUDE_TILT", anomaly_types)
 
+
+
+    def test_kalman_filter_prediction_and_gps_update(self):
+        ekf = DroneExtendedKalmanFilter(origin_lat=37.7749, origin_lon=-122.4194)
+        # Predict forward with small forward acceleration
+        ekf.predict(ax=1.0, ay=0.0, az=0.0, p=0.0, q=0.0, r=0.0, dt=0.1)
+        state_pred = ekf.get_estimated_state()
+        self.assertGreater(state_pred.vx, 0.0)
+
+        # Measurement update with GPS
+        updated = ekf.update_gps(lat=37.7750, lon=-122.4194, alt=10.0)
+        self.assertTrue(updated)
+        state_updated = ekf.get_estimated_state()
+        self.assertTrue(state_updated.gps_healthy)
+
+    def test_kalman_filter_gps_spoofing_gate(self):
+        ekf = DroneExtendedKalmanFilter(origin_lat=37.7749, origin_lon=-122.4194)
+        # Attempt massive 100km teleportation jump
+        rejected = ekf.update_gps(lat=38.7749, lon=-122.4194, alt=100.0)
+        self.assertFalse(rejected)  # Must be rejected by innovation gating
 
 if __name__ == "__main__":
     unittest.main()
