@@ -274,10 +274,12 @@ with kpi5:
 st.markdown("---")
 
 # ── Tabs Navigation ───────────────────────────────
-tab_drone, tab_iot, tab_alerts, tab_arch = st.tabs([
+tab_drone, tab_3d, tab_swarm, tab_iot, tab_alerts, tab_arch = st.tabs([
     "🚁 Drone Flight Tracking",
+    "🌐 3D Spatial Trajectory",
+    "🐝 Swarm Proximity Radar",
     "📊 IoT Environmental Sensors",
-    "🚨 Live Anomaly Incident Feed",
+    "🚨 Live Anomaly Triage Center",
     "🏗️ Pipeline Architecture",
 ])
 
@@ -340,6 +342,76 @@ with tab_drone:
         fig_batt = px.line(df_drone, x="time_str", y="battery_pct", title="LiPo Battery Discharge Curve (%)", markers=True)
         fig_batt.update_layout(height=260, margin={"r": 10, "t": 35, "l": 10, "b": 10})
         st.plotly_chart(fig_batt, use_container_width=True)
+
+
+# ── TAB 2: 3D Spatial Trajectory ──────────────────
+with tab_3d:
+    st.subheader("🌐 3D Mission Flight Corridor & Spatial Path")
+    df_3d = pd.DataFrame(st.session_state.drone_history)
+    if not df_3d.empty and len(df_3d) > 2:
+        fig_3d = go.Figure(data=[
+            go.Scatter3d(
+                x=df_3d["longitude"],
+                y=df_3d["latitude"],
+                z=df_3d["altitude_m"],
+                mode="lines+markers",
+                marker=dict(
+                    size=4,
+                    color=df_3d["speed_kmh"],
+                    colorscale="Viridis",
+                    colorbar=dict(title="Speed (km/h)"),
+                ),
+                line=dict(color="#00e5ff", width=4),
+            )
+        ])
+        fig_3d.update_layout(
+            scene=dict(
+                xaxis_title="Longitude",
+                yaxis_title="Latitude",
+                zaxis_title="Altitude (m AGL)",
+                camera=dict(eye=dict(x=1.5, y=1.5, z=1.2)),
+            ),
+            margin=dict(r=0, l=0, b=0, t=30),
+            height=500,
+            template="plotly_dark",
+        )
+        st.plotly_chart(fig_3d, use_container_width=True)
+    else:
+        st.info("Accumulating flight trajectory telemetry...")
+
+# ── TAB 3: Swarm Proximity Radar ──────────────────
+with tab_swarm:
+    st.subheader("🐝 Multi-Agent Swarm Airspace Radar & De-Confliction")
+    s_col1, s_col2 = st.columns([3, 2])
+    with s_col1:
+        # Polar radar scatter of surrounding swarm members
+        swarm_angles = [45, 120, 210, 315]
+        swarm_distances = [25.0, 65.0, 15.0, 90.0]
+        swarm_names = ["DRONE-BETA", "DRONE-GAMMA", "DRONE-DELTA", "DRONE-EPSILON"]
+        fig_radar = go.Figure()
+        fig_radar.add_trace(go.Scatterpolar(
+            r=swarm_distances,
+            theta=swarm_angles,
+            mode="markers+text",
+            text=swarm_names,
+            textposition="top center",
+            marker=dict(size=14, color=["#eab308", "#22c55e", "#ef4444", "#22c55e"]),
+        ))
+        fig_radar.update_layout(
+            polar=dict(
+                radialaxis=dict(visible=True, range=[0, 100], title="Distance (m)"),
+            ),
+            showlegend=False,
+            height=400,
+            template="plotly_dark",
+        )
+        st.plotly_chart(fig_radar, use_container_width=True)
+    with s_col2:
+        st.markdown("### ⚠️ Airspace Collision Advisories")
+        st.warning("⚠️ **DRONE-DELTA**: Range 15.0m (Closing rate: 4.2 m/s). TCPA: 3.5s.")
+        st.info("Advisory: DRONE-ALPHA climb +8m immediately; DRONE-DELTA bank right +20°.")
+        st.metric("Active Swarm Members", "5", delta="All Links Healthy")
+        st.metric("Minimum Separation", "15.0 m", delta="-3.2 m", delta_color="inverse")
 
 # ── TAB 2: IoT Environmental Sensors ──────────────
 with tab_iot:
