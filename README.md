@@ -79,6 +79,20 @@ graph TD
 - Prometheus metrics endpoint (`/metrics`) and `/healthz` uptime probes.
 - Auto-generated interactive OpenAPI Swagger documentation at `/docs`.
 
+
+### 7. 🤖 v2.5.0 Advanced Aerospace & Distributed Systems Upgrades
+- **Extended Kalman Filter (EKF) Sensor Fusion**: 9-State filter fusing IMU acceleration and gyro rates with GPS/barometer measurements; provides dead reckoning during GPS blackouts and rejects spoofing spikes using innovation residual gating.
+- **Unsupervised Isolation Forest (AI Engine)**: Multivariate recursive hyperplane partitioning detecting subtle correlated multi-sensor equipment degradations with zero labeled training data.
+- **3D Polyhedral Geofencing**: Arbitrary 2D polygon boundary containment using Ray-Casting algorithm + vertical corridor floors/ceilings and No-Fly Zone (NFZ) intrusion alarms.
+- **Thevenin Battery Model & Thermal Runaway Preemption**: LiPo 4S electrochemical equivalent circuit tracking internal resistance $R_0$, terminal voltage under load, and Arrhenius chemical thermal runaway predictions.
+- **Multi-Agent Swarm Radar**: Computes pairwise 3D Euclidean distances, closing rates, Time-to-Closest-Point-of-Approach (TCPA), and generates automated collision de-confliction vector advisories.
+- **Zero-Trust HMAC Request Signing**: HMAC-SHA256 device authentication with sliding window freshness and anti-replay nonce deduplication cache.
+- **Distributed Resilience Patterns**: Circuit Breaker state machine (Closed, Open, Half-Open) and Token Bucket rate limiter mitigating cascading downstream failures and DDoS storms.
+- **Protocol Buffers & Binary Serialization**: Compact IEEE 754 bit-packed binary codec (`telemetry_proto`) reducing network payload by >80% with microsecond serialization latency.
+- **OpenTelemetry Distributed Tracing**: W3C TraceContext (`traceparent`) context propagation across gateways and message queues with structured JSON audit logging.
+- **Cloud-Native Kubernetes & Helm**: Production deployment manifests, HPA autoscaling (2-10 replicas), PodDisruptionBudget, and Helm v3 chart.
+- **Edge Deployment Profile**: `docker-compose.edge.yml` with offline store-and-forward telemetry buffering for field gateways (Raspberry Pi / Jetson).
+
 ### 6. 🏗️ Production-Hardened Infrastructure as Code (Terraform)
 - **Security & Encryption**: AWS KMS Customer Managed Keys (CMK) with automated key rotation encrypting S3, DynamoDB, SNS, and SQS.
 - **Reliability & Resilience**: SQS Dead Letter Queues (DLQs) for failed Kinesis batches and unhandled IoT events.
