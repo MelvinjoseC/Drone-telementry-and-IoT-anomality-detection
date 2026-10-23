@@ -9,6 +9,7 @@ from .resilience import (
     TokenBucketRateLimiter,
 )
 from .security import HMACAuthManager
+from .telemetry_tracer import SpanContext, TelemetryTracer
 
 __all__ = [
     "HMACAuthManager",
@@ -16,4 +17,6 @@ __all__ = [
     "CircuitState",
     "CircuitBreakerOpenException",
     "TokenBucketRateLimiter",
+    "TelemetryTracer",
+    "SpanContext",
 ]
