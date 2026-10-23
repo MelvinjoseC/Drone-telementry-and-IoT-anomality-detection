@@ -26,7 +26,7 @@ jobs:
       - name: Install Linting & Security Tools
         run: |
           python -m pip install --upgrade pip
-          pip install black isort flake8 mypy bandit safety
+          pip install black isort flake8 mypy bandit safety pip-audit
 
       - name: Code Formatting Check (Black)
         run: black --check .
@@ -38,12 +38,12 @@ jobs:
         run: flake8 . --count --max-complexity=15 --max-line-length=120 --statistics
 
       - name: Static Type Checking (Mypy)
-        run: mypy projects/ services/ tools/ --ignore-missing-imports
+        run: mypy projects/ services/ tools/ telemetry_proto/ --ignore-missing-imports
 
       - name: Bandit SAST Security Vulnerability Scan
-        run: bandit -r projects/ services/ tools/ -ll
+        run: bandit -r projects/ services/ tools/ telemetry_proto/ -ll
 
-  # ── 2. Matrix Unit & Integration Testing ──────────────────────────────────
+  # ── 2. Matrix Unit, E2E & Performance Benchmark Testing ───────────────────
   test-matrix:
     name: Test Suite (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -67,37 +67,41 @@ jobs:
           python -m pip install --upgrade pip
           pip install pytest pytest-cov httpx fastapi uvicorn pydantic paho-mqtt boto3 python-dotenv pandas plotly streamlit
 
-      - name: Run Unit Tests with Code Coverage
+      - name: Execute Full Monorepo Test Suite with Code Coverage
         run: |
-          python -m pytest tests/unit/ --cov=projects --cov-report=term-missing --cov-report=xml:coverage-unit.xml
+          python -m pytest --import-mode=importlib --cov=projects --cov=services --cov=telemetry_proto --cov-report=term-missing --cov-report=xml:coverage.xml
 
-      - name: Run Integration Tests
+      - name: Ingestion Performance SLA Benchmark Verification
         run: |
-          python -m pytest tests/integration/
+          python -m pytest tests/unit/test_benchmarks.py -v
 
       - name: Upload Test Coverage Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report-py${{ matrix.python-version }}
-          path: coverage-unit.xml
+          path: coverage.xml
           if-no-files-found: ignore
 
-  # ── 3. Container Build Verification ───────────────────────────────────────
+  # ── 3. Multi-Arch Container Build Verification ────────────────────────────
   docker-build-verification:
-    name: Verify Docker Container Builds
+    name: Verify Multi-Arch Docker Container Builds
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code Repository
         uses: actions/checkout@v4
 
+      - name: Set up QEMU (for multi-architecture support)
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build API Gateway Image
+      - name: Build API Gateway Multi-Arch Image (amd64, arm64)
         uses: docker/build-push-action@v5
         with:
           context: .
           file: services/api_gateway/Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: false
           tags: drone-iot/api-gateway:test
 
@@ -106,5 +110,6 @@ jobs:
         with:
           context: .
           file: dashboard/Dockerfile
+          platforms: linux/amd64
           push: false
           tags: drone-iot/dashboard:test
