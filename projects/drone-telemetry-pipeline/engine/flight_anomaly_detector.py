@@ -245,6 +245,20 @@ class CompositeFlightAnomalyDetector:
                 )
             )
 
+        thermal_risk = float(telemetry.get("thermal_runaway_risk", 0.0))
+        if thermal_risk > 0.70:
+            anomalies.append(
+                FlightAnomaly(
+                    anomaly_type="BATTERY_THERMAL_RUNAWAY_PREDICTION",
+                    severity=FlightAnomalySeverity.CRITICAL,
+                    metric="thermal_runaway_risk",
+                    observed_value=thermal_risk,
+                    threshold=0.70,
+                    message=f"Electrochemical Arrhenius thermal runaway risk critical ({thermal_risk:.2f} > 0.70).",
+                    action_required="Emergency descent and land immediately away from personnel.",
+                )
+            )
+
         # ── 4. Spatial-Temporal Kinematic Continuity Checks ──
         if drone_id in self.last_states:
             prev = self.last_states[drone_id]

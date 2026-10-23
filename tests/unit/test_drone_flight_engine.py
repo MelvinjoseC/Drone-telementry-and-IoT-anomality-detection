@@ -24,7 +24,7 @@ from flight_anomaly_detector import (
     Geofence,
     PolygonGeofence,
 )
-from physics_engine import DronePhysicsEngine, FaultType, FlightMode
+from physics_engine import DronePhysicsEngine, FaultType, FlightMode, BatteryElectrochemicalModel
 
 
 class TestDroneFlightEngine(unittest.TestCase):
@@ -194,6 +194,20 @@ class TestDroneFlightEngine(unittest.TestCase):
         breach_intrus, msg = nfz.evaluate_3d(lat=37.620, lon=-122.380, alt=100.0)
         self.assertTrue(breach_intrus)
         self.assertIn("restricted No-Fly Zone", msg)
+
+
+    def test_battery_electrochemical_model_and_thermal_runaway(self):
+        bat = BatteryElectrochemicalModel(capacity_mah=5000.0, initial_soh=98.5)
+        # Normal discharge at 25C, 10A draw
+        v_term, r0, risk, rft = bat.compute(soc_pct=80.0, current_a=10.0, temp_c=25.0, dt=1.0)
+        self.assertGreater(v_term, 14.0)
+        self.assertLess(v_term, 16.8)
+        self.assertEqual(risk, 0.0)
+        self.assertGreater(rft, 600.0)
+
+        # High temperature overheating (68C) triggering thermal runaway risk
+        _, _, high_risk, _ = bat.compute(soc_pct=50.0, current_a=35.0, temp_c=68.0, dt=1.0)
+        self.assertGreater(high_risk, 0.70)
 
 if __name__ == "__main__":
     unittest.main()

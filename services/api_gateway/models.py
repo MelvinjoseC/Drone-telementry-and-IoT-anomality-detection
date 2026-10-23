@@ -29,6 +29,10 @@ class DroneTelemetryInput(BaseModel):
     flight_mode: Optional[str] = Field("AUTO", example="AUTO")
     status: Optional[str] = Field("flying", example="flying")
     active_fault: Optional[str] = Field("NONE", example="NONE")
+    state_of_health_pct: Optional[float] = Field(98.5, example=98.5)
+    internal_resistance_mohm: Optional[float] = Field(18.2, example=18.2)
+    thermal_runaway_risk: Optional[float] = Field(0.0, example=0.0)
+    remaining_flight_sec: Optional[float] = Field(1200.0, example=1200.0)
 
 
 class SensorReadingInput(BaseModel):

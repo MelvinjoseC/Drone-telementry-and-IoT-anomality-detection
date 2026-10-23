@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 import math
 import random
-from typing import List
+from typing import List, Tuple
 
 
 class FlightMode(str, Enum):
@@ -67,7 +67,58 @@ class DroneState:
     status: str
     active_fault: FaultType = FaultType.NONE
     telemetry_seq: int = 0
+    state_of_health_pct: float = 98.5
+    internal_resistance_mohm: float = 18.2
+    thermal_runaway_risk: float = 0.0
+    remaining_flight_sec: float = 1200.0
 
+
+
+class BatteryElectrochemicalModel:
+    """
+    Electrochemical Equivalent Circuit Model (Thevenin ECM) for LiPo 4S Flight Batteries.
+    Estimates State of Charge (SoC), State of Health (SoH), internal resistance (R_0),
+    and predictive Arrhenius thermal runaway risk.
+    """
+
+    def __init__(self, capacity_mah: float = 5000.0, initial_soh: float = 98.5) -> None:
+        self.capacity_mah = capacity_mah
+        self.soh = initial_soh
+        self.nominal_r0_mohm = 16.0  # 4mOhm per cell nominal
+
+    def compute(
+        self, soc_pct: float, current_a: float, temp_c: float, dt: float
+    ) -> Tuple[float, float, float, float]:
+        """
+        Returns (terminal_voltage_v, r0_mohm, thermal_risk_score, remaining_flight_sec).
+        """
+        soc_norm = max(0.0, min(1.0, soc_pct / 100.0))
+        # Non-linear 4S open-circuit voltage
+        v_oc = 13.2 + 3.6 * (soc_norm ** 0.5)
+
+        # Internal resistance adjusted for temperature and state of health
+        r0 = (self.nominal_r0_mohm * (100.0 / max(self.soh, 50.0))) * (
+            1.0 + max(0.0, (25.0 - temp_c) * 0.02)
+        )
+        if temp_c > 50.0:
+            r0 *= 1.0 + (temp_c - 50.0) * 0.015
+
+        v_drop = current_a * (r0 / 1000.0)
+        v_term = max(11.0, v_oc - v_drop)
+
+        # Arrhenius thermal runaway risk index
+        thermal_risk = 0.0
+        if temp_c > 45.0:
+            thermal_risk = min(1.0, (temp_c - 45.0) / 25.0)
+            if temp_c > 65.0:
+                thermal_risk = min(1.0, 0.8 + (temp_c - 65.0) * 0.02)
+
+        # Remaining flight time estimation
+        remaining_mah = self.capacity_mah * soc_norm
+        discharge_ma = max(current_a * 1000.0, 500.0)
+        rft_sec = (remaining_mah / discharge_ma) * 3600.0
+
+        return v_term, r0, thermal_risk, rft_sec
 
 class DronePhysicsEngine:
     """
@@ -106,6 +157,10 @@ class DronePhysicsEngine:
         self.battery_voltage = 16.8
         self.battery_current = 0.0
         self.battery_temp = 25.0
+        self.battery_model = BatteryElectrochemicalModel(capacity_mah=5000.0, initial_soh=98.5)
+        self.internal_resistance_mohm = 18.2
+        self.thermal_runaway_risk = 0.0
+        self.remaining_flight_sec = 1200.0
 
         self.flight_mode = FlightMode.TAKEOFF
         self.active_fault = FaultType.NONE
@@ -235,8 +290,14 @@ class DronePhysicsEngine:
 
         drain_rate = (self.battery_current / 5000.0) * 100.0 * (dt / 36.0)
         self.battery_pct = max(self.battery_pct - drain_rate, 0.0)
-        self.battery_voltage = 13.2 + (self.battery_pct / 100.0) * (16.8 - 13.2)
         self.battery_temp = min(25.0 + (self.battery_current * 0.7), 65.0)
+        v_term, r0, t_risk, rft = self.battery_model.compute(
+            self.battery_pct, self.battery_current, self.battery_temp, dt
+        )
+        self.battery_voltage = v_term
+        self.internal_resistance_mohm = r0
+        self.thermal_runaway_risk = t_risk
+        self.remaining_flight_sec = rft
 
         # ── Fault Injection Processing ────────────
         lat_out = self.lat
@@ -285,4 +346,8 @@ class DronePhysicsEngine:
             status=status_str,
             active_fault=self.active_fault,
             telemetry_seq=self.seq,
+            state_of_health_pct=round(self.battery_model.soh, 1),
+            internal_resistance_mohm=round(self.internal_resistance_mohm, 1),
+            thermal_runaway_risk=round(self.thermal_runaway_risk, 2),
+            remaining_flight_sec=round(self.remaining_flight_sec, 1),
         )
