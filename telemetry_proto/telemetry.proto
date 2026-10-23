@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package drone.telemetry.v1;
+
+option go_package = "drone/telemetry/v1;telemetryv1";
+option java_package = "com.drone.telemetry.v1";
+
+enum FlightMode {
+  FLIGHT_MODE_UNSPECIFIED = 0;
+  FLIGHT_MODE_TAKEOFF = 1;
+  FLIGHT_MODE_AUTO = 2;
+  FLIGHT_MODE_WAYPOINT = 3;
+  FLIGHT_MODE_HOLD = 4;
+  FLIGHT_MODE_RETURN_TO_HOME = 5;
+  FLIGHT_MODE_LANDING = 6;
+  FLIGHT_MODE_EMERGENCY_FAILSAFE = 7;
+}
+
+enum FaultType {
+  FAULT_TYPE_NONE = 0;
+  FAULT_TYPE_GPS_JUMP = 1;
+  FAULT_TYPE_ROTOR_STALL = 2;
+  FAULT_TYPE_BATTERY_RUNAWAY = 3;
+  FAULT_TYPE_GEOFENCE_BREACH = 4;
+  FAULT_TYPE_SENSOR_DESYNC = 5;
+}
+
+message DroneTelemetryFrame {
+  string drone_id = 1;
+  int64 timestamp_ms = 2;
+  double latitude = 3;
+  double longitude = 4;
+  float altitude_m = 5;
+  float vertical_speed_mps = 6;
+  float ground_speed_kmh = 7;
+  float heading_deg = 8;
+  float pitch_deg = 9;
+  float roll_deg = 10;
+  float yaw_rate_dps = 11;
+  repeated float motor_rpms = 12;
+  float battery_pct = 13;
+  float battery_voltage_v = 14;
+  float battery_current_a = 15;
+  float battery_temp_c = 16;
+  FlightMode flight_mode = 17;
+  FaultType active_fault = 18;
+  uint64 sequence_number = 19;
+  float state_of_health_pct = 20;
+  float internal_resistance_mohm = 21;
+  float thermal_runaway_risk = 22;
+  float remaining_flight_sec = 23;
+}
+
+message SensorTelemetryFrame {
+  string device_id = 1;
+  int64 timestamp_ms = 2;
+  float temperature = 3;
+  float humidity = 4;
+  float pressure = 5;
+  float vibration_g = 6;
+  string status = 7;
+  uint64 sequence_number = 8;
+}
+
+message TelemetryBatch {
+  repeated DroneTelemetryFrame drone_frames = 1;
+  repeated SensorTelemetryFrame sensor_frames = 2;
+  int64 batch_sent_time_ms = 3;
+}
+
+message IngestAcknowledgement {
+  string status = 1;
+  uint64 frames_processed = 2;
+  uint32 anomalies_detected = 3;
+  int64 server_time_ms = 4;
+}
+
+service DroneTelemetryStreamService {
+  rpc IngestDroneFrame(DroneTelemetryFrame) returns (IngestAcknowledgement);
+  rpc IngestSensorFrame(SensorTelemetryFrame) returns (IngestAcknowledgement);
+  rpc StreamDroneTelemetry(stream DroneTelemetryFrame) returns (IngestAcknowledgement);
+  rpc StreamSensorTelemetry(stream SensorTelemetryFrame) returns (IngestAcknowledgement);
+}
