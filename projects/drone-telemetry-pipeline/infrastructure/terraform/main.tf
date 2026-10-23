@@ -317,3 +317,60 @@ resource "aws_iot_topic_rule" "iot_kinesis_rule" {
     role_arn      = aws_iam_role.iot_kinesis_role.arn
   }
 }
+
+
+# ── 11. AWS WAFv2 Web ACL for Ingestion Edge Protection ─────────────────────
+resource "aws_wafv2_web_acl" "api_gateway_waf" {
+  name        = "drone-telemetry-waf-acl"
+  description = "Enterprise WAF protecting ingestion endpoints from DDoS and malicious injection"
+  scope       = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  rule {
+    name     = "RateLimitPerIP"
+    priority = 1
+
+    action {
+      block {}
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = 2000
+        aggregate_key_type = "IP"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "WAFRateLimitPerIP"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "DroneTelemetryWAFMetrics"
+    sampled_requests_enabled   = true
+  }
+
+  tags = {
+    Environment = var.environment
+    Project     = "Drone-Telemetry-Pipeline"
+  }
+}
+
+# ── 12. S3 VPC Gateway Endpoint for Zero-Egress Ingestion ───────────────────
+resource "aws_vpc_endpoint" "s3_gateway_endpoint" {
+  vpc_id            = "vpc-placeholder-id"
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+
+  tags = {
+    Name        = "drone-telemetry-s3-endpoint"
+    Environment = var.environment
+  }
+}
