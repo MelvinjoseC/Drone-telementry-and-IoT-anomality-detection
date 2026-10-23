@@ -391,6 +391,12 @@ class IsolationForestAnomalyDetector:
         )
 
     def _build_forest(self, device_id: str, data: List[Dict[str, float]]) -> None:
+        # If all features have near zero variance, maintain default priors
+        features = list(data[0].keys()) if data else []
+        has_variance = any(max(d[f] for d in data) - min(d[f] for d in data) > 1e-4 for f in features)
+        if not has_variance:
+            return
+
         trees: List[IsolationTreeNode] = []
         max_depth = int(math.ceil(math.log2(max(self.subsample_size, 2))))
         for _ in range(self.n_trees):
