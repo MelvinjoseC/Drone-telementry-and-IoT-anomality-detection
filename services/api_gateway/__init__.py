@@ -16,6 +16,7 @@ from .resilience import (
 )
 from .security import HMACAuthManager
 from .telemetry_tracer import SpanContext, TelemetryTracer
+from .timeseries_aggregator import TimeSeriesAggregator
 
 __all__ = [
     "HMACAuthManager",
@@ -29,4 +30,5 @@ __all__ = [
     "InMemoryEventBus",
     "KinesisBrokerAdapter",
     "MQTTBrokerAdapter",
+    "TimeSeriesAggregator",
 ]
