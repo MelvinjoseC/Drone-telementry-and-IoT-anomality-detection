@@ -31,9 +31,11 @@ if hasattr(sys.stdout, "reconfigure"):
 # Add directories to sys.path for direct imports
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 drone_sim_dir = os.path.join(root_dir, "projects", "drone-telemetry-pipeline", "device-simulator")
+drone_engine_dir = os.path.join(root_dir, "projects", "drone-telemetry-pipeline", "engine")
 iot_engine_dir = os.path.join(root_dir, "projects", "iot-anomaly-detection", "engine")
+gateway_dir = os.path.join(root_dir, "services", "api_gateway")
 
-for d in [root_dir, drone_sim_dir, iot_engine_dir]:
+for d in [root_dir, drone_sim_dir, drone_engine_dir, iot_engine_dir, gateway_dir]:
     if d not in sys.path:
         sys.path.append(d)
 
@@ -168,6 +170,87 @@ def cmd_broker_ping(args: argparse.Namespace) -> None:
         s.close()
 
 
+
+# ── Command: swarm simulate ───────────────────────
+def cmd_swarm_simulate(args: argparse.Namespace) -> None:
+    print_banner()
+    from swarm_engine import SwarmCoordinationEngine
+    from physics_engine import DronePhysicsEngine
+
+    print(f"[*] Initializing multi-agent drone swarm ({args.count} drones)...")
+    swarm = SwarmCoordinationEngine(warning_distance_m=30.0, critical_distance_m=12.0)
+    drones = [
+        DronePhysicsEngine(
+            start_lat=37.7749 + (i * 0.0003),
+            start_lon=-122.4194 + (i * 0.0003),
+            target_altitude=50.0 + (i * 5.0),
+        )
+        for i in range(args.count)
+    ]
+    drone_ids = [f"DRONE-{i+1:02d}" for i in range(args.count)]
+
+    print(f"{'TICK':<5} | {'ACTIVE DRONES':<15} | {'PROXIMITY ALERTS':<20} | {'MIN DIST (m)':<12}")
+    print("-" * 75)
+
+    for tick in range(1, args.steps + 1):
+        for did, d in zip(drone_ids, drones):
+            state = d.step(0.5)
+            swarm.update_drone(
+                did,
+                lat=state.latitude,
+                lon=state.longitude,
+                alt=state.altitude_m,
+                vx=state.ground_speed_kmh / 3.6,
+                vy=0.0,
+                vz=state.vertical_speed_mps,
+            )
+
+        alerts = swarm.evaluate_swarm_airspace()
+        min_dist = min([a.current_distance_m for a in alerts]) if alerts else 999.0
+        dist_str = f"{min_dist:.1f}m" if min_dist < 900.0 else ">100m"
+        alert_str = f"{len(alerts)} alert(s)" if alerts else "NOMINAL (Clear)"
+
+        print(f"{tick:<5} | {len(drone_ids):<15} | {alert_str:<20} | {dist_str:<12}")
+        time.sleep(args.delay)
+
+    print("-" * 75)
+    print("[+] Swarm mission simulation completed successfully.")
+
+
+# ── Command: security audit ───────────────────────
+def cmd_security_audit(args: argparse.Namespace) -> None:
+    print_banner()
+    from security import HMACAuthManager
+
+    print(f"[*] Running Zero-Trust HMAC Cryptographic Security Audit...")
+    auth = HMACAuthManager(master_secret="audit-master-2026")
+    device_id = "DRONE-SEC-TEST"
+    payload = b'{"drone_id": "DRONE-SEC-TEST", "action": "TAKEOFF"}'
+    now = int(time.time())
+    nonce = "audit-nonce-1"
+
+    # 1. Signature generation
+    sig = auth.sign_request(device_id, payload, now, nonce)
+    print(f"[+] 1. Generated SHA-256 HMAC Signature: {sig[:20]}...")
+
+    # 2. Verification
+    ok, _ = auth.verify_request(device_id, payload, sig, now, nonce)
+    assert ok, "Verification failed"
+    print(f"[+] 2. Cryptographic Verification: PASSED (Integrity Confirmed)")
+
+    # 3. Anti-replay test
+    ok_replay, err = auth.verify_request(device_id, payload, sig, now, nonce)
+    assert not ok_replay, "Replay attack should have been blocked"
+    print(f"[+] 3. Anti-Replay Nonce Duplication Test: BLOCKED ({err})")
+
+    # 4. Tampering test
+    ok_tamper, err_t = auth.verify_request(device_id, payload + b"_tampered", sig, now, "nonce-2")
+    assert not ok_tamper, "Tampered payload should have been blocked"
+    print(f"[+] 4. Payload Tampering Detection Test: BLOCKED ({err_t})")
+
+    print("-" * 75)
+    print("[+] ALL ZERO-TRUST SECURITY AUDITS PASSED [4/4]")
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Drone Fleet & IoT Telemetry Operator CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -202,6 +285,15 @@ def main() -> None:
     p_ping.add_argument("--host", default="localhost", help="Broker host")
     p_ping.add_argument("--port", type=int, default=1883, help="Broker port")
 
+    # swarm simulate
+    p_swarm = subparsers.add_parser("swarm-simulate", help="Simulate a multi-drone swarm mission")
+    p_swarm.add_argument("--count", type=int, default=3, help="Number of swarm drones")
+    p_swarm.add_argument("--steps", type=int, default=10, help="Number of simulation steps")
+    p_swarm.add_argument("--delay", type=float, default=0.2, help="Delay between steps")
+
+    # security audit
+    p_sec = subparsers.add_parser("security-audit", help="Run zero-trust security audit")
+
     args = parser.parse_args()
 
     if args.command == "drone-fly":
@@ -212,6 +304,10 @@ def main() -> None:
         cmd_gateway_health(args)
     elif args.command == "broker-ping":
         cmd_broker_ping(args)
+    elif args.command == "swarm-simulate":
+        cmd_swarm_simulate(args)
+    elif args.command == "security-audit":
+        cmd_security_audit(args)
 
 
 if __name__ == "__main__":
