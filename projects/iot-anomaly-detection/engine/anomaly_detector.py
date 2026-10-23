@@ -1,3 +1,4 @@
+import random
 """
 anomaly_detector.py
 ─────────────────────────────────────────────────────────────────────────────
@@ -297,7 +298,160 @@ class EWMADriftDetector:
         self.count.clear()
 
 
-# ── 5. Composite Orchestrator ─────────────────────────────────────────────
+
+
+# ── 5. Isolation Forest Unsupervised ML Anomaly Detector ──────────────────
+class IsolationTreeNode:
+    """Node in an isolation tree representing a recursive feature split."""
+
+    def __init__(
+        self,
+        left: Optional["IsolationTreeNode"] = None,
+        right: Optional["IsolationTreeNode"] = None,
+        split_feature: str = "",
+        split_val: float = 0.0,
+        size: int = 1,
+    ) -> None:
+        self.left = left
+        self.right = right
+        self.split_feature = split_feature
+        self.split_val = split_val
+        self.size = size
+
+
+class IsolationForestAnomalyDetector:
+    """
+    Unsupervised Multivariate Isolation Forest Anomaly Detector.
+    Detects complex multi-sensor outliers without requiring labeled historical datasets.
+    """
+
+    def __init__(
+        self,
+        n_trees: int = 20,
+        subsample_size: int = 64,
+        anomaly_threshold: float = 0.68,
+        min_samples_to_train: int = 15,
+    ) -> None:
+        self.n_trees = n_trees
+        self.subsample_size = subsample_size
+        self.anomaly_threshold = anomaly_threshold
+        self.min_samples_to_train = min_samples_to_train
+        self.history: Dict[str, Deque[Dict[str, float]]] = {}
+        self.trees: Dict[str, List[IsolationTreeNode]] = {}
+        self._init_default_priors()
+
+    def _init_default_priors(self) -> None:
+        """Seed initial typical operational baseline to allow instant cold-start detection."""
+        priors = []
+        for _ in range(30):
+            priors.append({
+                "temperature": 25.0 + random.uniform(-4.0, 4.0),
+                "humidity": 50.0 + random.uniform(-10.0, 10.0),
+                "pressure": 1013.25 + random.uniform(-5.0, 5.0),
+            })
+        self._build_forest("default", priors)
+
+    @staticmethod
+    def _c_factor(n: int) -> float:
+        """Average path length of unsuccessful search in a Binary Search Tree (BST)."""
+        if n <= 1:
+            return 1.0
+        if n == 2:
+            return 1.0
+        euler_mascheroni = 0.5772156649
+        return 2.0 * (math.log(n - 1) + euler_mascheroni) - (2.0 * (n - 1) / n)
+
+    def _build_tree(self, data: List[Dict[str, float]], depth: int, max_depth: int) -> IsolationTreeNode:
+        n = len(data)
+        if depth >= max_depth or n <= 1:
+            return IsolationTreeNode(size=n)
+
+        features = list(data[0].keys())
+        valid_feats = [f for f in features if min(d[f] for d in data) < max(d[f] for d in data)]
+        if not valid_feats:
+            return IsolationTreeNode(size=n)
+
+        feat = random.choice(valid_feats)
+        min_v = min(d[feat] for d in data)
+        max_v = max(d[feat] for d in data)
+        split_val = random.uniform(min_v, max_v)
+
+        left_data = [d for d in data if d[feat] < split_val]
+        right_data = [d for d in data if d[feat] >= split_val]
+
+        if not left_data or not right_data:
+            return IsolationTreeNode(size=n)
+
+        return IsolationTreeNode(
+            left=self._build_tree(left_data, depth + 1, max_depth),
+            right=self._build_tree(right_data, depth + 1, max_depth),
+            split_feature=feat,
+            split_val=split_val,
+            size=n,
+        )
+
+    def _build_forest(self, device_id: str, data: List[Dict[str, float]]) -> None:
+        trees: List[IsolationTreeNode] = []
+        max_depth = int(math.ceil(math.log2(max(self.subsample_size, 2))))
+        for _ in range(self.n_trees):
+            sample = (
+                random.sample(data, min(len(data), self.subsample_size))
+                if len(data) > self.subsample_size
+                else list(data)
+            )
+            trees.append(self._build_tree(sample, 0, max_depth))
+        self.trees[device_id] = trees
+
+    def _path_length(self, node: IsolationTreeNode, vector: Dict[str, float], current_depth: int = 0) -> float:
+        if node.left is None or node.right is None:
+            return current_depth + self._c_factor(node.size)
+        feat = node.split_feature
+        val = vector.get(feat, 0.0)
+        if val < node.split_val:
+            return self._path_length(node.left, vector, current_depth + 1)
+        return self._path_length(node.right, vector, current_depth + 1)
+
+    def compute_anomaly_score(self, device_id: str, vector: Dict[str, float]) -> float:
+        """Compute the Isolation Forest anomaly score between 0.0 (normal) and 1.0 (anomalous)."""
+        trees = self.trees.get(device_id) or self.trees.get("default", [])
+        if not trees:
+            return 0.0
+        avg_path = sum(self._path_length(t, vector) for t in trees) / len(trees)
+        c = self._c_factor(self.subsample_size)
+        score = 2.0 ** (-avg_path / c) if c > 0 else 0.0
+        return score
+
+    def evaluate(self, device_id: str, vector: Dict[str, float]) -> Optional[AnomalyResult]:
+        """Record reading, re-tune forest when sufficient history exists, and detect multivariate anomalies."""
+        if device_id not in self.history:
+            self.history[device_id] = deque(maxlen=200)
+        self.history[device_id].append(vector)
+
+        if len(self.history[device_id]) >= self.min_samples_to_train and len(self.history[device_id]) % 20 == 0:
+            self._build_forest(device_id, list(self.history[device_id]))
+
+        score = self.compute_anomaly_score(device_id, vector)
+        if score >= self.anomaly_threshold:
+            severity = AnomalySeverity.CRITICAL if score > 0.82 else AnomalySeverity.WARNING
+            return AnomalyResult(
+                sensor="multivariate",
+                value=round(score, 3),
+                unit="score",
+                detector="IsolationForest",
+                anomaly_type="MULTIVARIATE_ISOLATION_OUTLIER",
+                severity=severity,
+                score=round(score, 3),
+                description=f"Multivariate sensor anomaly detected by Isolation Forest (score: {score:.3f}).",
+                recommendation="Inspect joint sensor readings for correlated HVAC/system equipment failure.",
+            )
+        return None
+
+    def reset(self) -> None:
+        self.history.clear()
+        self.trees.clear()
+        self._init_default_priors()
+
+# ── 6. Composite Orchestrator ─────────────────────────────────────────────
 class CompositeAnomalyDetector:
     """
     Unified Multi-Tier Anomaly Engine.
@@ -309,11 +463,13 @@ class CompositeAnomalyDetector:
         self.zscore_detector = ZScoreAnomalyDetector()
         self.rate_detector = RateOfChangeDetector()
         self.ewma_detector = EWMADriftDetector()
+        self.iforest_detector = IsolationForestAnomalyDetector()
 
     def reset(self) -> None:
         self.zscore_detector.reset()
         self.rate_detector.reset()
         self.ewma_detector.reset()
+        self.iforest_detector.reset()
 
     def analyze(self, reading_dict: Dict[str, Any]) -> List[AnomalyResult]:
         """Runs multi-tier pipeline on a telemetry reading dictionary."""
@@ -352,5 +508,12 @@ class CompositeAnomalyDetector:
             res_ewma = self.ewma_detector.update_and_evaluate(device_id, sensor, val_float, unit=unit)
             if res_ewma:
                 anomalies.append(res_ewma)
+
+        # 5. Multivariate Isolation Forest check
+        vec = {s: float(reading_dict[s]) for s in ["temperature", "humidity", "pressure"] if s in reading_dict}
+        if len(vec) == 3:
+            res_if = self.iforest_detector.evaluate(device_id, vec)
+            if res_if:
+                anomalies.append(res_if)
 
         return anomalies

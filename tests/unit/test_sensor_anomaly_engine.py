@@ -21,6 +21,7 @@ from anomaly_detector import (
     RateOfChangeDetector,
     StaticThresholdDetector,
     ZScoreAnomalyDetector,
+    IsolationForestAnomalyDetector,
 )
 
 
@@ -118,6 +119,21 @@ class TestSensorAnomalyEngine(unittest.TestCase):
         self.assertIn("temperature", sensors_flagged)
         self.assertIn("humidity", sensors_flagged)
 
+
+
+    def test_isolation_forest_anomaly_detector(self):
+        detector = IsolationForestAnomalyDetector(n_trees=30, anomaly_threshold=0.65)
+        # Normal reading should not trigger
+        normal_vec = {"temperature": 25.0, "humidity": 50.0, "pressure": 1013.25}
+        res_normal = detector.evaluate("unit-test-dev", normal_vec)
+        self.assertIsNone(res_normal)
+
+        # Extreme multivariate outlier should trigger
+        outlier_vec = {"temperature": 88.0, "humidity": 2.0, "pressure": 750.0}
+        res_outlier = detector.evaluate("unit-test-dev", outlier_vec)
+        self.assertIsNotNone(res_outlier)
+        self.assertEqual(res_outlier.detector, "IsolationForest")
+        self.assertEqual(res_outlier.anomaly_type, "MULTIVARIATE_ISOLATION_OUTLIER")
 
 if __name__ == "__main__":
     unittest.main()
