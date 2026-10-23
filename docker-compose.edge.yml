@@ -1,0 +1,75 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# docker-compose.edge.yml
+# Edge Gateway & Field Deployment Stack (Raspberry Pi 4/5 / NVIDIA Jetson / ARM64)
+# Runs local offline telemetry buffering, store-and-forward spooling, and MQTT.
+# ─────────────────────────────────────────────────────────────────────────────
+
+networks:
+  edge-telemetry-net:
+    driver: bridge
+
+volumes:
+  edge_spool_data:
+    driver: local
+  mosquitto_edge_data:
+    driver: local
+
+services:
+  edge-broker:
+    image: eclipse-mosquitto:2.0
+    container_name: edge-mosquitto-broker
+    restart: always
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_edge_data:/mosquitto/data
+    networks:
+      - edge-telemetry-net
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -t '$$SYS/#' -C 1 -i healthcheck || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  edge-drone-agent:
+    build:
+      context: .
+      dockerfile: projects/drone-telemetry-pipeline/device-simulator/Dockerfile
+    container_name: edge-drone-agent
+    restart: unless-stopped
+    depends_on:
+      edge-broker:
+        condition: service_healthy
+    environment:
+      - AWS_IOT_ENDPOINT=edge-broker
+      - MQTT_PORT=1883
+      - USE_TLS=false
+      - OFFLINE_SPOOL_DIR=/var/spool/telemetry
+      - LOG_LEVEL=INFO
+    volumes:
+      - edge_spool_data:/var/spool/telemetry
+    networks:
+      - edge-telemetry-net
+
+  edge-sensor-agent:
+    build:
+      context: .
+      dockerfile: projects/iot-anomaly-detection/device-simulator/Dockerfile
+    container_name: edge-sensor-agent
+    restart: unless-stopped
+    depends_on:
+      edge-broker:
+        condition: service_healthy
+    environment:
+      - AWS_IOT_ENDPOINT=edge-broker
+      - MQTT_PORT=1883
+      - USE_TLS=false
+      - OFFLINE_SPOOL_DIR=/var/spool/telemetry
+      - LOG_LEVEL=INFO
+    volumes:
+      - edge_spool_data:/var/spool/telemetry
+    networks:
+      - edge-telemetry-net
