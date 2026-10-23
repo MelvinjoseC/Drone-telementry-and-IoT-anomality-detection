@@ -33,13 +33,14 @@ mock_sns = MagicMock()
 mock_boto3.client.side_effect = lambda service, **kwargs: mock_s3 if service == "s3" else mock_sns
 mock_boto3.resource.side_effect = lambda service, **kwargs: mock_dynamodb
 
-import lambda_function as drone_lambda
+import drone_lambda
 from physics_engine import DronePhysicsEngine
 
 
 class TestPipelineEndToEnd(unittest.TestCase):
 
     def setUp(self):
+        drone_lambda._s3_client = mock_s3
         mock_s3.reset_mock()
         mock_sns.reset_mock()
         mock_dynamodb.reset_mock()

@@ -3,23 +3,22 @@ import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
-# Add the lambda directory to sys.path so lambda_function can be imported
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+# Ensure lambda dir and engine dir are on path
+_dir = os.path.dirname(os.path.abspath(__file__))
+_engine_dir = os.path.abspath(os.path.join(_dir, "..", "engine"))
+for p in [_dir, _engine_dir]:
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
-# Mock boto3 entirely before importing the lambda handler
+# Mock boto3 before import
 mock_boto3 = MagicMock()
 sys.modules["boto3"] = mock_boto3
-
-# Configure resources
 mock_dynamodb_resource = MagicMock()
 mock_sns_client = MagicMock()
-
 mock_boto3.resource.return_value = mock_dynamodb_resource
 mock_boto3.client.return_value = mock_sns_client
 
-# Now import the lambda_function
-import lambda_function
-
+import iot_lambda
 
 class TestIoTAnomalyLambda(unittest.TestCase):
 
@@ -33,8 +32,8 @@ class TestIoTAnomalyLambda(unittest.TestCase):
         mock_dynamodb_resource.Table.return_value = self.mock_table
 
         # Reset composite detector state between test runs
-        if hasattr(lambda_function, "_composite_detector") and lambda_function._composite_detector:
-            lambda_function._composite_detector.reset()
+        if hasattr(iot_lambda, "_composite_detector") and iot_lambda._composite_detector:
+            iot_lambda._composite_detector.reset()
 
     def test_detect_anomalies_normal(self):
         # Test normal reading
@@ -45,7 +44,7 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "humidity": 50.0,
             "pressure": 1013.25,
         }
-        anomalies = lambda_function.detect_anomalies(normal_data)
+        anomalies = iot_lambda.detect_anomalies(normal_data)
         self.assertEqual(len(anomalies), 0)
 
     def test_detect_anomalies_temperature_high(self):
@@ -57,7 +56,7 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "humidity": 50.0,
             "pressure": 1013.25,
         }
-        anomalies = lambda_function.detect_anomalies(high_temp_data)
+        anomalies = iot_lambda.detect_anomalies(high_temp_data)
         self.assertEqual(len(anomalies), 1)
         self.assertEqual(anomalies[0]["type"], "HIGH_TEMPERATURE")
         self.assertEqual(anomalies[0]["value"], 45.0)
@@ -71,14 +70,14 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "humidity": 95.0,  # Max is 90.0
             "pressure": 1013.25,
         }
-        anomalies = lambda_function.detect_anomalies(multiple_anomaly_data)
+        anomalies = iot_lambda.detect_anomalies(multiple_anomaly_data)
         self.assertEqual(len(anomalies), 2)
         anomaly_types = [a["type"] for a in anomalies]
         self.assertIn("LOW_TEMPERATURE", anomaly_types)
         self.assertIn("HIGH_HUMIDITY", anomaly_types)
 
-    @patch("lambda_function.send_alert")
-    @patch("lambda_function.store_reading")
+    @patch("iot_lambda.send_alert")
+    @patch("iot_lambda.store_reading")
     def test_lambda_handler_normal_flow(self, mock_store, mock_alert):
         event = {
             "device_id": "Test-Device",
@@ -88,15 +87,15 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "pressure": 1013.25,
         }
 
-        response = lambda_function.lambda_handler(event, None)
+        response = iot_lambda.lambda_handler(event, None)
 
         self.assertEqual(response["statusCode"], 200)
         self.assertFalse(response["is_anomaly"])
         mock_alert.assert_not_called()
         mock_store.assert_called_once_with(event, [], False)
 
-    @patch("lambda_function.send_alert")
-    @patch("lambda_function.store_reading")
+    @patch("iot_lambda.send_alert")
+    @patch("iot_lambda.store_reading")
     def test_lambda_handler_anomaly_flow(self, mock_store, mock_alert):
         event = {
             "device_id": "Test-Device",
@@ -106,7 +105,7 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "pressure": 1013.25,
         }
 
-        response = lambda_function.lambda_handler(event, None)
+        response = iot_lambda.lambda_handler(event, None)
 
         self.assertEqual(response["statusCode"], 200)
         self.assertTrue(response["is_anomaly"])
@@ -119,7 +118,7 @@ class TestIoTAnomalyLambda(unittest.TestCase):
             "device_id": "Test-Device",
             "temperature": 25.0,
         }
-        response = lambda_function.lambda_handler(event, None)
+        response = iot_lambda.lambda_handler(event, None)
         self.assertEqual(response["statusCode"], 400)
         self.assertIn("Missing field", response["error"])
 
