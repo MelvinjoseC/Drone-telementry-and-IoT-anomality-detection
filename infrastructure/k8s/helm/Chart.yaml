@@ -1,0 +1,9 @@
+apiVersion: v2
+name: drone-telemetry-platform
+description: Enterprise Helm Chart for Drone Telemetry Gateway, Anomaly Engines, and Mission Dashboard
+type: application
+version: 2.5.0
+appVersion: "2.5.0"
+maintainers:
+  - name: Melvin Chacko Jose
+    email: MelvinjoseC@users.noreply.github.com
