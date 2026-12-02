@@ -366,7 +366,7 @@ class IsolationForestAnomalyDetector:
     def _c_factor(n: int) -> float:
         """Average path length of unsuccessful search in a Binary Search Tree (BST)."""
         if n <= 1:
-            return 1.0
+            return 0.0
         if n == 2:
             return 1.0
         euler_mascheroni = 0.5772156649
