@@ -16,7 +16,13 @@ for p in [root_dir, gateway_dir]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from broker_adapter import InMemoryEventBus, KinesisBrokerAdapter, MQTTBrokerAdapter
+from broker_adapter import (
+    InMemoryEventBus,
+    KafkaBrokerAdapter,
+    KinesisBrokerAdapter,
+    MQTTBrokerAdapter,
+    create_broker_adapter,
+)
 
 
 class TestBrokerAdapter(unittest.TestCase):
@@ -61,6 +67,37 @@ class TestBrokerAdapter(unittest.TestCase):
 
         self.assertTrue(ok)
         mock_mqtt_client.publish.assert_called_once()
+
+    def test_mqtt_wildcard_callback_dispatch(self):
+        mock_mqtt_client = MagicMock()
+        adapter = MQTTBrokerAdapter(client=mock_mqtt_client)
+        adapter.connect()
+
+        received = []
+        adapter.subscribe("drones/+/telemetry", lambda ch, data: received.append((ch, data)))
+
+        fake_msg = MagicMock()
+        fake_msg.topic = "drones/DRONE-07/telemetry"
+        fake_msg.payload = b'{"drone_id": "DRONE-07", "altitude_m": 42.0}'
+        adapter._on_mqtt_message(mock_mqtt_client, None, fake_msg)
+
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0][0], "drones/DRONE-07/telemetry")
+        self.assertEqual(received[0][1]["altitude_m"], 42.0)
+
+    def test_kafka_adapter_and_factory(self):
+        mock_producer = MagicMock()
+        kafka = KafkaBrokerAdapter(producer=mock_producer)
+        kafka.connect()
+        self.assertTrue(kafka.publish("drone-events", {"drone_id": "DRONE-9"}))
+        mock_producer.send.assert_called_once()
+
+        self.assertIsInstance(create_broker_adapter("memory"), InMemoryEventBus)
+        self.assertIsInstance(
+            create_broker_adapter("kafka", producer=mock_producer), KafkaBrokerAdapter
+        )
+        with self.assertRaises(ValueError):
+            create_broker_adapter("unknown-backend")
 
 
 if __name__ == "__main__":
