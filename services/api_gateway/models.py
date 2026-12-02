@@ -56,7 +56,7 @@ class FaultInjectionRequest(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str = "healthy"
-    version: str = "2.5.0"
+    version: str = "2.6.0"
     service: str = "drone-iot-telemetry-gateway"
     uptime_seconds: float
     active_websockets: int

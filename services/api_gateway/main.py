@@ -24,7 +24,7 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Set
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 
@@ -65,11 +65,21 @@ from .models import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("TelemetryGateway")
 
+API_VERSION = "2.6.0"
+VALID_FAULT_TYPES = {
+    "NONE",
+    "GPS_JUMP",
+    "ROTOR_STALL",
+    "BATTERY_RUNAWAY",
+    "GEOFENCE_BREACH",
+    "SENSOR_DESYNC",
+}
+
 # ── FastAPI App ───────────────────────────────────
 app = FastAPI(
     title="Drone & IoT Telemetry Gateway API",
     description="Enterprise Ingestion & Real-time WebSocket Streaming Service for Drone Fleet and IoT Sensors.",
-    version="2.0.0",
+    version=API_VERSION,
 )
 
 app.add_middleware(
@@ -128,7 +138,7 @@ async def health_check() -> HealthResponse:
     """Service health check and uptime probe."""
     return HealthResponse(
         status="healthy",
-        version="2.0.0",
+        version=API_VERSION,
         service="drone-iot-telemetry-gateway",
         uptime_seconds=round(time.time() - START_TIME, 2),
         active_websockets=len(manager.active_connections),
@@ -266,7 +276,7 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
 
 
 @app.get("/api/v1/drones/{drone_id}/history")
-async def get_drone_history(drone_id: str, limit: int = 50) -> Dict[str, Any]:
+async def get_drone_history(drone_id: str, limit: int = Query(50, ge=1, le=500)) -> Dict[str, Any]:
     """Get recent flight trajectory breadcrumbs for a drone."""
     if drone_id not in drone_history:
         raise HTTPException(status_code=404, detail=f"Drone '{drone_id}' not found")
@@ -276,7 +286,9 @@ async def get_drone_history(drone_id: str, limit: int = 50) -> Dict[str, Any]:
 
 
 @app.get("/api/v1/sensors/{device_id}/history")
-async def get_sensor_history(device_id: str, limit: int = 50) -> Dict[str, Any]:
+async def get_sensor_history(
+    device_id: str, limit: int = Query(50, ge=1, le=500)
+) -> Dict[str, Any]:
     """Get recent sensor telemetry readings."""
     if device_id not in sensor_history:
         raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found")
@@ -286,7 +298,7 @@ async def get_sensor_history(device_id: str, limit: int = 50) -> Dict[str, Any]:
 
 
 @app.get("/api/v1/anomalies")
-async def get_recent_anomalies(limit: int = 50) -> Dict[str, Any]:
+async def get_recent_anomalies(limit: int = Query(50, ge=1, le=500)) -> Dict[str, Any]:
     """Retrieve global recent anomaly alerts feed."""
     items = list(recent_anomalies)[-limit:]
     return {"total_count": len(items), "anomalies": items}
@@ -295,10 +307,16 @@ async def get_recent_anomalies(limit: int = 50) -> Dict[str, Any]:
 @app.post("/api/v1/drones/{drone_id}/fault")
 async def inject_fault_command(drone_id: str, request: FaultInjectionRequest) -> Dict[str, Any]:
     """Broadcast a fault injection instruction to connected simulators and dashboards."""
+    normalized_fault = request.fault_type.strip().upper()
+    if normalized_fault not in VALID_FAULT_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported fault_type '{request.fault_type}'. Allowed: {sorted(VALID_FAULT_TYPES)}",
+        )
     msg = {
         "type": "fault_command",
         "drone_id": drone_id,
-        "fault_type": request.fault_type,
+        "fault_type": normalized_fault,
         "duration": request.duration_seconds,
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
