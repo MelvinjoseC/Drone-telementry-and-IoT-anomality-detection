@@ -24,9 +24,9 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Set
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 
 # Add project engine paths to sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -60,6 +60,7 @@ from .models import (
     IngestResponse,
     SensorReadingInput,
 )
+from .telemetry_tracer import TelemetryTracer
 
 # ── Logging ───────────────────────────────────────
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -89,6 +90,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def trace_context_middleware(request: Request, call_next: Any) -> Response:
+    """Propagate W3C traceparent spans and attach trace correlation headers."""
+    incoming_tp = request.headers.get("traceparent", "")
+    extracted = TelemetryTracer.extract_w3c_header(
+        incoming_tp, name=f"{request.method} {request.url.path}"
+    )
+    span = extracted or TelemetryTracer.start_span(
+        f"{request.method} {request.url.path}",
+        attributes={"method": request.method, "path": request.url.path},
+    )
+    response: Response = await call_next(request)
+    response.headers["traceparent"] = TelemetryTracer.inject_w3c_header(span)
+    response.headers["X-Trace-Id"] = span.trace_id
+    return response
+
 
 # ── In-Memory Telemetry State & Metric Buffers ────
 START_TIME = time.time()
