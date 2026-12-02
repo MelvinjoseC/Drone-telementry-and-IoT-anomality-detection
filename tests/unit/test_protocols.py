@@ -75,6 +75,54 @@ class TestProtocols(unittest.TestCase):
         self.assertAlmostEqual(decoded["temperature"], original["temperature"], places=1)
         self.assertAlmostEqual(decoded["humidity"], original["humidity"], places=1)
 
+    def test_corrupted_and_truncated_buffers_raise(self):
+        with self.assertRaises(ValueError):
+            TelemetryBinaryCodec.decode_drone(b"\x44\x52")
+        with self.assertRaises(ValueError):
+            TelemetryBinaryCodec.decode_sensor(b"\x53\x45\x01\x10short")
+
+        valid = TelemetryBinaryCodec.encode_drone({"drone_id": "DRONE-1"})
+        # Corrupt version byte (index 2) to unsupported version 9
+        bad_ver = valid[:2] + b"\x09" + valid[3:]
+        with self.assertRaises(ValueError):
+            TelemetryBinaryCodec.decode_drone(bad_ver)
+
+        # Truncate payload
+        with self.assertRaises(ValueError):
+            TelemetryBinaryCodec.decode_drone(valid[:-5])
+
+    def test_batch_encode_decode_and_auto_dispatch(self):
+        drone_frame = {
+            "drone_id": "DRONE-BATCH-1",
+            "latitude": 37.77,
+            "longitude": -122.41,
+            "altitude_m": 55.0,
+        }
+        sensor_frame = {
+            "device_id": "SENSOR-BATCH-1",
+            "temperature": 23.4,
+            "humidity": 48.0,
+            "pressure": 1012.0,
+        }
+
+        batch_bytes = TelemetryBinaryCodec.encode_batch(
+            drone_frames=[drone_frame],
+            sensor_frames=[sensor_frame],
+            batch_sent_time_ms=1725267600000,
+        )
+        decoded_batch = TelemetryBinaryCodec.decode_batch(batch_bytes)
+        self.assertEqual(decoded_batch["batch_sent_time_ms"], 1725267600000)
+        self.assertEqual(len(decoded_batch["drone_frames"]), 1)
+        self.assertEqual(len(decoded_batch["sensor_frames"]), 1)
+        self.assertEqual(decoded_batch["drone_frames"][0]["drone_id"], "DRONE-BATCH-1")
+        self.assertEqual(decoded_batch["sensor_frames"][0]["device_id"], "SENSOR-BATCH-1")
+
+        kind, single = TelemetryBinaryCodec.decode_frame(
+            TelemetryBinaryCodec.encode_sensor(sensor_frame)
+        )
+        self.assertEqual(kind, "sensor")
+        self.assertEqual(single["device_id"], "SENSOR-BATCH-1")
+
 
 if __name__ == "__main__":
     unittest.main()
