@@ -13,15 +13,19 @@ Features:
 """
 
 import math
+import os
 import random
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import requests
 import streamlit as st
+
+GATEWAY_URL_DEFAULT = os.environ.get("GATEWAY_URL", "http://localhost:8000")
 
 # Page configuration
 st.set_page_config(
@@ -208,11 +212,30 @@ def generate_sample_sensor_data(tick: int) -> Dict[str, Any]:
     }
 
 
+def fetch_gateway_json(url: str, timeout: float = 1.5) -> Optional[Dict[str, Any]]:
+    """Fetch JSON payload from FastAPI Telemetry Gateway with graceful offline fallback."""
+    try:
+        resp = requests.get(url, timeout=timeout)
+        if resp.status_code == 200:
+            data: Dict[str, Any] = resp.json()
+            return data
+    except Exception:
+        return None
+    return None
+
+
 # ── Sidebar Controls ──────────────────────────────
 with st.sidebar:
     st.image("https://img.icons8.com/fluency/96/drone.png", width=80)
     st.title("Mission Control")
     st.caption("AWS IoT Core & Telemetry Pipeline")
+
+    st.markdown("---")
+    st.subheader("🔌 Telemetry Source")
+    data_source = st.radio("Mode", ["Standalone Simulator", "Live API Gateway"], index=0)
+    gateway_url = st.text_input("Gateway URL", value=GATEWAY_URL_DEFAULT)
+    tracked_drone = st.text_input("Drone ID", value="DRONE-001")
+    tracked_sensor = st.text_input("Sensor ID", value="RaspberryPi-Sensor-01")
 
     st.markdown("---")
     st.subheader("🛠️ Simulation Controls")
@@ -229,6 +252,15 @@ with st.sidebar:
     )
     if st.button("Apply Fault Trigger"):
         st.session_state.active_fault = fault_choice
+        if data_source == "Live API Gateway":
+            try:
+                requests.post(
+                    f"{gateway_url.rstrip('/')}/api/v1/drones/{tracked_drone}/fault",
+                    json={"fault_type": fault_choice, "duration_seconds": 15},
+                    timeout=1.5,
+                )
+            except Exception:
+                st.warning("Gateway fault dispatch failed; applied locally.")
         st.success(f"Active Fault: {fault_choice}")
 
     if st.button("Clear All Faults"):
@@ -243,23 +275,74 @@ with st.sidebar:
         st.session_state.sim_tick = 0
         st.rerun()
 
-# ── Update Simulation Telemetry ───────────────────
+# ── Update Simulation / Live Gateway Telemetry ────
 st.session_state.sim_tick += 1
-drone_sample = generate_sample_drone_data(st.session_state.sim_tick, st.session_state.active_fault)
-sensor_sample = generate_sample_sensor_data(st.session_state.sim_tick)
+gateway_swarm_status: Optional[Dict[str, Any]] = None
+live_connected = False
 
-st.session_state.drone_history.append(drone_sample)
-st.session_state.sensor_history.append(sensor_sample)
+if data_source == "Live API Gateway":
+    base = gateway_url.rstrip("/")
+    drone_hist_resp = fetch_gateway_json(
+        f"{base}/api/v1/drones/{tracked_drone}/history?limit=60&downsample=60"
+    )
+    sensor_hist_resp = fetch_gateway_json(
+        f"{base}/api/v1/sensors/{tracked_sensor}/history?limit=60&downsample=60"
+    )
+    anomalies_resp = fetch_gateway_json(f"{base}/api/v1/anomalies?limit=50")
+    gateway_swarm_status = fetch_gateway_json(f"{base}/api/v1/swarm/status")
+
+    if drone_hist_resp and drone_hist_resp.get("history"):
+        live_connected = True
+        hist = drone_hist_resp["history"]
+        for row in hist:
+            row.setdefault("time_str", str(row.get("timestamp", ""))[11:19])
+            if not row.get("motor_rpms"):
+                row["motor_rpms"] = [5500, 5500, 5500, 5500]
+        st.session_state.drone_history = hist
+        drone_sample = hist[-1]
+    else:
+        drone_sample = generate_sample_drone_data(
+            st.session_state.sim_tick, st.session_state.active_fault
+        )
+        st.session_state.drone_history.append(drone_sample)
+
+    if sensor_hist_resp and sensor_hist_resp.get("history"):
+        live_connected = True
+        s_hist = sensor_hist_resp["history"]
+        for row in s_hist:
+            row.setdefault("time_str", str(row.get("timestamp", ""))[11:19])
+        st.session_state.sensor_history = s_hist
+        sensor_sample = s_hist[-1]
+    else:
+        sensor_sample = generate_sample_sensor_data(st.session_state.sim_tick)
+        st.session_state.sensor_history.append(sensor_sample)
+
+    if anomalies_resp and anomalies_resp.get("anomalies"):
+        st.session_state.anomaly_feed = [
+            {
+                "type": a.get("type", "ANOMALY"),
+                "severity": a.get("severity", "WARNING"),
+                "message": a.get("message") or a.get("description", "Anomaly detected"),
+                "time": str(a.get("timestamp", ""))[11:19],
+            }
+            for a in reversed(anomalies_resp["anomalies"])
+        ]
+else:
+    drone_sample = generate_sample_drone_data(
+        st.session_state.sim_tick, st.session_state.active_fault
+    )
+    sensor_sample = generate_sample_sensor_data(st.session_state.sim_tick)
+    st.session_state.drone_history.append(drone_sample)
+    st.session_state.sensor_history.append(sensor_sample)
+    for a in drone_sample.get("anomalies", []):
+        st.session_state.anomaly_feed.insert(0, a)
+    for a in sensor_sample.get("anomalies", []):
+        st.session_state.anomaly_feed.insert(0, a)
 
 if len(st.session_state.drone_history) > 60:
     st.session_state.drone_history = st.session_state.drone_history[-60:]
 if len(st.session_state.sensor_history) > 60:
     st.session_state.sensor_history = st.session_state.sensor_history[-60:]
-
-for a in drone_sample.get("anomalies", []):
-    st.session_state.anomaly_feed.insert(0, a)
-for a in sensor_sample.get("anomalies", []):
-    st.session_state.anomaly_feed.insert(0, a)
 if len(st.session_state.anomaly_feed) > 50:
     st.session_state.anomaly_feed = st.session_state.anomaly_feed[:50]
 
@@ -434,11 +517,21 @@ with tab_3d:
 with tab_swarm:
     st.subheader("🐝 Multi-Agent Swarm Airspace Radar & De-Confliction")
     s_col1, s_col2 = st.columns([3, 2])
+    tick_offset = (st.session_state.sim_tick * 5) % 360
+    swarm_angles = [
+        (45 + tick_offset) % 360,
+        (120 + tick_offset) % 360,
+        (210 - tick_offset) % 360,
+        (315 + tick_offset) % 360,
+    ]
+    swarm_distances = [
+        25.0 + 4.0 * math.sin(st.session_state.sim_tick * 0.2),
+        65.0,
+        15.0 + 3.0 * math.cos(st.session_state.sim_tick * 0.3),
+        90.0,
+    ]
+    swarm_names = ["DRONE-BETA", "DRONE-GAMMA", "DRONE-DELTA", "DRONE-EPSILON"]
     with s_col1:
-        # Polar radar scatter of surrounding swarm members
-        swarm_angles = [45, 120, 210, 315]
-        swarm_distances = [25.0, 65.0, 15.0, 90.0]
-        swarm_names = ["DRONE-BETA", "DRONE-GAMMA", "DRONE-DELTA", "DRONE-EPSILON"]
         fig_radar = go.Figure()
         fig_radar.add_trace(
             go.Scatterpolar(
@@ -447,7 +540,13 @@ with tab_swarm:
                 mode="markers+text",
                 text=swarm_names,
                 textposition="top center",
-                marker=dict(size=14, color=["#eab308", "#22c55e", "#ef4444", "#22c55e"]),
+                marker=dict(
+                    size=14,
+                    color=[
+                        "#ef4444" if d < 18 else ("#eab308" if d < 35 else "#22c55e")
+                        for d in swarm_distances
+                    ],
+                ),
             )
         )
         fig_radar.update_layout(
@@ -461,12 +560,30 @@ with tab_swarm:
         st.plotly_chart(fig_radar, use_container_width=True)
     with s_col2:
         st.markdown("### ⚠️ Airspace Collision Advisories")
-        st.warning("⚠️ **DRONE-DELTA**: Range 15.0m (Closing rate: 4.2 m/s). TCPA: 3.5s.")
-        st.info("Advisory: DRONE-ALPHA climb +8m immediately; DRONE-DELTA bank right +20°.")
-        st.metric("Active Swarm Members", "5", delta="All Links Healthy")
-        st.metric("Minimum Separation", "15.0 m", delta="-3.2 m", delta_color="inverse")
+        if gateway_swarm_status and live_connected:
+            active_cnt = str(gateway_swarm_status.get("active_drones", 0))
+            min_sep = gateway_swarm_status.get("min_separation_m")
+            min_sep_str = f"{min_sep} m" if min_sep is not None else "N/A"
+            for al in gateway_swarm_status.get("alerts", []):
+                st.warning(
+                    f"⚠️ **{al['drone_a_id']} ↔ {al['drone_b_id']}**: "
+                    f"Range {al['current_distance_m']}m | TCPA {al['tcpa_seconds']}s — "
+                    f"{al['deconfliction_advisory']}"
+                )
+            if not gateway_swarm_status.get("alerts"):
+                st.info("✅ All live swarm members maintaining safe separation.")
+            st.metric("Active Swarm Members", active_cnt, delta="Live Gateway")
+            st.metric("Minimum Separation", min_sep_str, delta_color="inverse")
+        else:
+            min_sim_dist = min(swarm_distances)
+            st.warning(
+                f"⚠️ **DRONE-DELTA**: Range {swarm_distances[2]:.1f}m (Closing). "
+                "Advisory: Climb +8m or bank right +20°."
+            )
+            st.metric("Active Swarm Members", "5", delta="Simulation Mode")
+            st.metric("Minimum Separation", f"{min_sim_dist:.1f} m", delta_color="inverse")
 
-# ── TAB 2: IoT Environmental Sensors ──────────────
+# ── TAB 4: IoT Environmental Sensors ──────────────
 with tab_iot:
     st.subheader("🌡️ Multi-Sensor Environmental Streams & Threshold Bands")
     df_sensor = pd.DataFrame(st.session_state.sensor_history)
@@ -544,7 +661,7 @@ with tab_iot:
             )
             st.plotly_chart(fig_press, use_container_width=True)
 
-# ── TAB 3: Live Anomaly Incident Feed ─────────────
+# ── TAB 5: Live Anomaly Incident Feed ─────────────
 with tab_alerts:
     st.subheader("🚨 Real-Time Anomaly Incident Log")
     if not st.session_state.anomaly_feed:
@@ -562,7 +679,7 @@ with tab_alerts:
                 unsafe_allow_html=True,
             )
 
-# ── TAB 4: Architecture Diagram ───────────────────
+# ── TAB 6: Architecture Diagram ───────────────────
 with tab_arch:
     st.subheader("🏗️ End-to-End AWS IoT & Streaming Data Pipelines")
     st.markdown(
