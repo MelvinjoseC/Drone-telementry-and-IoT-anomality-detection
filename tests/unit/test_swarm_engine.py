@@ -52,6 +52,26 @@ class TestSwarmEngine(unittest.TestCase):
         stale = self.swarm.get_stale_drones(now=110.0)  # 10s elapsed > 5s timeout
         self.assertIn("DRONE-01", stale)
 
+    def test_head_on_tcpa_convergence_and_summary(self):
+        # Drones 60m apart laterally, converging at 20 m/s relative speed -> TCPA = 3.0s
+        self.swarm.update_drone(
+            "DRONE-A", lat=37.77490, lon=-122.4194, alt=50.0, vx=10.0, vy=0.0, timestamp=200.0
+        )
+        self.swarm.update_drone(
+            "DRONE-B", lat=37.77544, lon=-122.4194, alt=50.0, vx=-10.0, vy=0.0, timestamp=200.0
+        )
+        summary = self.swarm.get_swarm_summary(now=201.0)
+        self.assertEqual(summary["active_drones"], 2)
+        self.assertGreaterEqual(summary["active_spatial_cells"], 1)
+        self.assertIsNotNone(summary["min_separation_m"])
+        self.assertGreaterEqual(len(summary["alerts"]), 1)
+        self.assertEqual(summary["alerts"][0]["severity"], "CRITICAL")
+
+        # Prune stale drones when timestamp advances past timeout
+        pruned = self.swarm.prune_stale_drones(now=210.0)
+        self.assertEqual(set(pruned), {"DRONE-A", "DRONE-B"})
+        self.assertEqual(len(self.swarm.members), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
