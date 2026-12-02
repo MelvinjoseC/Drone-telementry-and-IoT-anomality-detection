@@ -16,7 +16,7 @@ import math
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 class CollisionSeverity(str, Enum):
@@ -61,16 +61,26 @@ class SwarmCoordinationEngine:
         critical_distance_m: float = 12.0,
         tcpa_horizon_sec: float = 10.0,
         heartbeat_timeout_sec: float = 5.0,
+        cell_size_m: float = 150.0,
     ) -> None:
         self.warning_distance_m = warning_distance_m
         self.critical_distance_m = critical_distance_m
         self.tcpa_horizon_sec = tcpa_horizon_sec
         self.heartbeat_timeout_sec = heartbeat_timeout_sec
+        self.cell_size_m = max(cell_size_m, warning_distance_m)
 
         self.members: Dict[str, SwarmMemberState] = {}
         # Reference origin for local tangent plane conversion
         self.origin_lat: Optional[float] = None
         self.origin_lon: Optional[float] = None
+
+    def _spatial_cell(self, x: float, y: float, z: float) -> Tuple[int, int, int]:
+        """Map 3D Cartesian coordinates into discrete spatial hash cell."""
+        return (
+            int(math.floor(x / self.cell_size_m)),
+            int(math.floor(y / self.cell_size_m)),
+            int(math.floor(z / self.cell_size_m)),
+        )
 
     def _geo_to_cartesian(self, lat: float, lon: float, alt: float) -> Tuple[float, float, float]:
         """Convert geodetic coords to local 3D Cartesian coordinates (meters)."""
@@ -200,12 +210,63 @@ class SwarmCoordinationEngine:
 
     def get_stale_drones(self, now: Optional[float] = None) -> List[str]:
         """Detect drones that have lost telemetry heartbeat link."""
-        current_time = now or time.time()
+        current_time = now if now is not None else time.time()
         stale: List[str] = []
         for did, state in self.members.items():
             if current_time - state.timestamp > self.heartbeat_timeout_sec:
                 stale.append(did)
         return stale
+
+    def prune_stale_drones(self, now: Optional[float] = None) -> List[str]:
+        """Remove stale drones that exceeded heartbeat timeout and return pruned IDs."""
+        stale = self.get_stale_drones(now=now)
+        for did in stale:
+            self.members.pop(did, None)
+        return stale
+
+    def get_spatial_grid(self) -> Dict[Tuple[int, int, int], List[str]]:
+        """Partition active swarm members into 3D spatial hash grid cells."""
+        grid: Dict[Tuple[int, int, int], List[str]] = {}
+        for did, state in self.members.items():
+            x, y, z = self._geo_to_cartesian(state.latitude, state.longitude, state.altitude_m)
+            cell = self._spatial_cell(x, y, z)
+            grid.setdefault(cell, []).append(did)
+        return grid
+
+    def get_swarm_summary(self, now: Optional[float] = None) -> Dict[str, Any]:
+        """Return holistic swarm status including alerts, stale links, and spatial grid stats."""
+        alerts = self.evaluate_swarm_airspace()
+        stale = self.get_stale_drones(now=now)
+        min_sep: Optional[float] = None
+        drones = list(self.members.values())
+        coords = [self._geo_to_cartesian(d.latitude, d.longitude, d.altitude_m) for d in drones]
+        for i in range(len(coords)):
+            for j in range(i + 1, len(coords)):
+                dx = coords[j][0] - coords[i][0]
+                dy = coords[j][1] - coords[i][1]
+                dz = coords[j][2] - coords[i][2]
+                dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+                if min_sep is None or dist < min_sep:
+                    min_sep = dist
+        active_cells: Set[Tuple[int, int, int]] = set(self.get_spatial_grid().keys())
+        return {
+            "active_drones": len(self.members),
+            "stale_drones": stale,
+            "active_spatial_cells": len(active_cells),
+            "min_separation_m": round(min_sep, 2) if min_sep is not None else None,
+            "alerts": [
+                {
+                    "drone_a_id": a.drone_a_id,
+                    "drone_b_id": a.drone_b_id,
+                    "current_distance_m": a.current_distance_m,
+                    "relative_speed_mps": a.relative_speed_mps,
+                    "tcpa_seconds": a.tcpa_seconds,
+                    "severity": a.severity.value,
+                    "deconfliction_advisory": a.deconfliction_advisory,
+                }
+                for a in alerts
+            ],
+        }
 
     def reset(self) -> None:
         self.members.clear()
