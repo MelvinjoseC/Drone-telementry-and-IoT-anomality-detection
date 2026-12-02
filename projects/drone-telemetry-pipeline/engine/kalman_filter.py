@@ -108,8 +108,10 @@ class DroneExtendedKalmanFilter:
         Kinematic prediction step using 6-DoF accelerometer & rate gyro measurements.
         Integrates IMU dynamics to predict state and propagate covariance.
         """
-        if dt <= 0.0 or dt > 1.0:
+        if dt <= 0.0 or dt > 1.0 or not math.isfinite(dt):
             dt = 0.1
+        if not all(math.isfinite(v) for v in (ax, ay, az, p, q, r)):
+            return
 
         # Current attitude
         roll = self.state[6]
@@ -151,6 +153,10 @@ class DroneExtendedKalmanFilter:
         Measurement update step with GPS Geodetic readings.
         Performs innovation gating to reject multipath spikes or GPS spoofing.
         """
+        if not all(math.isfinite(v) for v in (lat, lon, alt)):
+            self.gps_lost_counter += 1
+            return False
+
         x_meas, y_meas = self.latlon_to_xy(lat, lon)
         z_meas = alt
 
@@ -189,9 +195,31 @@ class DroneExtendedKalmanFilter:
         self.gps_lost_counter = 0
         return True
 
+    def update_barometer(self, alt_baro: float) -> bool:
+        """
+        Measurement update step for vertical altitude using barometric altimeter.
+        Rejects NaN or implausible single-step barometric pressure spikes (> 25m).
+        """
+        if not math.isfinite(alt_baro):
+            return False
+
+        res_z = alt_baro - self.state[2]
+        if abs(res_z) > 25.0 and self.P[2][2] < 9.0:
+            return False
+
+        k_z = self.P[2][2] / (self.P[2][2] + (self.r_baro**2))
+        self.state[2] += k_z * res_z
+        self.state[5] += 0.2 * k_z * res_z
+        self.P[2][2] *= 1.0 - k_z
+        return True
+
+    def get_geodetic_estimate(self) -> Tuple[float, float, float]:
+        """Return current fused (latitude, longitude, altitude_m) estimate."""
+        lat, lon = self.xy_to_latlon(self.state[0], self.state[1])
+        return round(lat, 6), round(lon, 6), round(self.state[2], 2)
+
     def get_estimated_state(self) -> EKFState:
         """Retrieve current fused state estimate with geodetic coordinates and uncertainty."""
-        lat, lon = self.xy_to_latlon(self.state[0], self.state[1])
         uncertainty = math.sqrt(self.P[0][0] + self.P[1][1] + self.P[2][2])
         return EKFState(
             x=round(self.state[0], 2),
