@@ -271,6 +271,29 @@ class CompositeFlightAnomalyDetector:
                 )
             )
 
+        # ── 2b. Quadcopter Motor RPM Imbalance ────
+        raw_rpms = telemetry.get("motor_rpms") or []
+        if alt > 2.0 and len(raw_rpms) >= 4:
+            rpms = [float(r) for r in raw_rpms[:4]]
+            max_rpm, min_rpm = max(rpms), min(rpms)
+            spread = max_rpm - min_rpm
+            if max_rpm > 3500.0 and (min_rpm < 1500.0 or spread > 2500.0):
+                anomalies.append(
+                    FlightAnomaly(
+                        anomaly_type="ROTOR_RPM_IMBALANCE",
+                        severity=(
+                            FlightAnomalySeverity.CRITICAL
+                            if min_rpm < 500.0
+                            else FlightAnomalySeverity.WARNING
+                        ),
+                        metric="motor_rpm_spread",
+                        observed_value=round(spread, 1),
+                        threshold=2500.0,
+                        message=f"Rotor RPM asymmetry detected while airborne (min={min_rpm:.0f}, max={max_rpm:.0f}).",
+                        action_required="Engage emergency hex/stabilize recovery and land immediately.",
+                    )
+                )
+
         # ── 3. Battery Safety Checks ──────────────
         if battery_pct < 15.0 and alt > 0.5:
             anomalies.append(
@@ -333,6 +356,21 @@ class CompositeFlightAnomalyDetector:
                     )
                 )
 
+            curr_seq = telemetry.get("sequence_number", telemetry.get("seq"))
+            prev_seq = prev.get("seq")
+            if curr_seq is not None and prev_seq is not None and int(curr_seq) <= int(prev_seq):
+                anomalies.append(
+                    FlightAnomaly(
+                        anomaly_type="TELEMETRY_SEQUENCE_REGRESSION",
+                        severity=FlightAnomalySeverity.WARNING,
+                        metric="sequence_number",
+                        observed_value=float(curr_seq),
+                        threshold=float(prev_seq),
+                        message=f"Out-of-order or replayed telemetry frame seq={curr_seq} (prev={prev_seq}).",
+                        action_required="Verify radio link integrity and anti-replay counters.",
+                    )
+                )
+
         # Update tracking history
         self.last_states[drone_id] = {
             "lat": lat,
@@ -340,6 +378,7 @@ class CompositeFlightAnomalyDetector:
             "alt": alt,
             "timestamp": telemetry.get("timestamp", ""),
             "battery_pct": battery_pct,
+            "seq": telemetry.get("sequence_number", telemetry.get("seq")),
         }
 
         return anomalies
