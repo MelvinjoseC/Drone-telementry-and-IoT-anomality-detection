@@ -204,7 +204,8 @@ class DroneExtendedKalmanFilter:
             return False
 
         res_z = alt_baro - self.state[2]
-        if abs(res_z) > 25.0 and self.P[2][2] < 9.0:
+        sigma_z = math.sqrt(max(self.P[2][2], 0.0) + (self.r_baro**2))
+        if abs(res_z) > max(25.0, 4.0 * sigma_z) and self.P[2][2] < 4.0:
             return False
 
         k_z = self.P[2][2] / (self.P[2][2] + (self.r_baro**2))

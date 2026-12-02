@@ -141,12 +141,14 @@ class TestDroneFlightEngine(unittest.TestCase):
 
     def test_kalman_filter_barometer_nan_and_reset(self):
         ekf = DroneExtendedKalmanFilter(origin_lat=37.7749, origin_lon=-122.4194)
-        ekf.update_gps(lat=37.7749, lon=-122.4194, alt=45.0)
+        for _ in range(5):
+            ekf.update_gps(lat=37.7749, lon=-122.4194, alt=45.0)
         self.assertTrue(ekf.update_barometer(46.2))
+        self.assertFalse(ekf.update_barometer(150.0))  # Barometer spike rejected
         lat, lon, alt = ekf.get_geodetic_estimate()
         self.assertAlmostEqual(lat, 37.7749, places=4)
         self.assertAlmostEqual(lon, -122.4194, places=4)
-        self.assertGreater(alt, 30.0)
+        self.assertGreater(alt, 35.0)
 
         # NaN inputs must be rejected safely without corrupting filter state
         self.assertFalse(ekf.update_barometer(float("nan")))
