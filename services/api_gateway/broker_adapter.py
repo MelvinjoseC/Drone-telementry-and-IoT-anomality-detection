@@ -34,7 +34,9 @@ class TelemetryBrokerAdapter(ABC):
         pass
 
     @abstractmethod
-    def publish(self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None) -> bool:
+    def publish(
+        self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None
+    ) -> bool:
         """Publish structured telemetry message to specified channel/topic/stream."""
         pass
 
@@ -60,7 +62,9 @@ class InMemoryEventBus(TelemetryBrokerAdapter):
         self.connected = False
         self.subscribers.clear()
 
-    def publish(self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None) -> bool:
+    def publish(
+        self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None
+    ) -> bool:
         if not self.connected:
             return False
         record = {
@@ -83,7 +87,12 @@ class InMemoryEventBus(TelemetryBrokerAdapter):
 class KinesisBrokerAdapter(TelemetryBrokerAdapter):
     """Adapter for AWS Kinesis Data Streams."""
 
-    def __init__(self, stream_name: str = "DroneDataStream", region: str = "us-east-1", client: Optional[Any] = None) -> None:
+    def __init__(
+        self,
+        stream_name: str = "DroneDataStream",
+        region: str = "us-east-1",
+        client: Optional[Any] = None,
+    ) -> None:
         self.stream_name = stream_name
         self.region = region
         self.client = client
@@ -93,6 +102,7 @@ class KinesisBrokerAdapter(TelemetryBrokerAdapter):
         if self.client is None:
             try:
                 import boto3
+
                 self.client = boto3.client("kinesis", region_name=self.region)
             except Exception as e:
                 logger.warning(f"Failed to instantiate Kinesis client: {e}")
@@ -103,7 +113,9 @@ class KinesisBrokerAdapter(TelemetryBrokerAdapter):
     def disconnect(self) -> None:
         self.connected = False
 
-    def publish(self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None) -> bool:
+    def publish(
+        self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None
+    ) -> bool:
         if not self.connected or self.client is None:
             return False
         pk = partition_key or str(message.get("drone_id", message.get("device_id", "default_pk")))
@@ -126,7 +138,9 @@ class KinesisBrokerAdapter(TelemetryBrokerAdapter):
 class MQTTBrokerAdapter(TelemetryBrokerAdapter):
     """Adapter for MQTT Brokers (Eclipse Mosquitto / AWS IoT Core)."""
 
-    def __init__(self, host: str = "localhost", port: int = 1883, client: Optional[Any] = None) -> None:
+    def __init__(
+        self, host: str = "localhost", port: int = 1883, client: Optional[Any] = None
+    ) -> None:
         self.host = host
         self.port = port
         self.client = client
@@ -137,6 +151,7 @@ class MQTTBrokerAdapter(TelemetryBrokerAdapter):
         if self.client is None:
             try:
                 import paho.mqtt.client as mqtt
+
                 self.client = mqtt.Client()
                 self.client.connect(self.host, self.port, 60)
                 self.client.loop_start()
@@ -152,7 +167,9 @@ class MQTTBrokerAdapter(TelemetryBrokerAdapter):
             self.client.disconnect()
         self.connected = False
 
-    def publish(self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None) -> bool:
+    def publish(
+        self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None
+    ) -> bool:
         if not self.connected or self.client is None:
             return False
         try:

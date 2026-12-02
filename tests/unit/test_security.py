@@ -25,7 +25,9 @@ class TestSecurity(unittest.TestCase):
     def setUp(self):
         self.auth = HMACAuthManager(master_secret="test-secret-suite-2026", max_drift_seconds=60)
         self.device_id = "DRONE-SEC-01"
-        self.payload = json.dumps({"drone_id": self.device_id, "lat": 37.77, "battery": 90.0}).encode("utf-8")
+        self.payload = json.dumps(
+            {"drone_id": self.device_id, "lat": 37.77, "battery": 90.0}
+        ).encode("utf-8")
 
     def test_valid_signature_verification(self):
         now = int(time.time())
@@ -41,7 +43,9 @@ class TestSecurity(unittest.TestCase):
         nonce = "unique-nonce-002"
         sig = self.auth.sign_request(self.device_id, self.payload, now, nonce)
 
-        tampered_payload = json.dumps({"drone_id": self.device_id, "lat": 37.77, "battery": 10.0}).encode("utf-8")
+        tampered_payload = json.dumps(
+            {"drone_id": self.device_id, "lat": 37.77, "battery": 10.0}
+        ).encode("utf-8")
         is_valid, err = self.auth.verify_request(self.device_id, tampered_payload, sig, now, nonce)
         self.assertFalse(is_valid)
         self.assertIn("signature verification mismatch", err)

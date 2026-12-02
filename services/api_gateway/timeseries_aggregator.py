@@ -20,7 +20,9 @@ class TimeSeriesAggregator:
     """
 
     @staticmethod
-    def lttb_downsample(data: List[Tuple[float, float]], threshold: int) -> List[Tuple[float, float]]:
+    def lttb_downsample(
+        data: List[Tuple[float, float]], threshold: int
+    ) -> List[Tuple[float, float]]:
         """
         Largest Triangle Three Buckets (LTTB) downsampling algorithm.
         data: list of (x, y) tuples (e.g., timestamp, metric_value) sorted by x.
@@ -67,10 +69,13 @@ class TimeSeriesAggregator:
             for idx in range(range_start, range_end):
                 curr_x, curr_y = data[idx][0], data[idx][1]
                 # Area of triangle formed by A, B, C: 0.5 * |(Ax - Cx)(By - Ay) - (Ax - Bx)(Cy - Ay)|
-                area = abs(
-                    (point_a_x - avg_x) * (curr_y - point_a_y)
-                    - (point_a_x - curr_x) * (avg_y - point_a_y)
-                ) * 0.5
+                area = (
+                    abs(
+                        (point_a_x - avg_x) * (curr_y - point_a_y)
+                        - (point_a_x - curr_x) * (avg_y - point_a_y)
+                    )
+                    * 0.5
+                )
                 if area > max_area:
                     max_area = area
                     best_idx = idx

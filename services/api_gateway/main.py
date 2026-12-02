@@ -196,12 +196,14 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
     drone_history[payload.drone_id].append(data)
 
     # Broadcast to real-time WebSockets
-    await manager.broadcast({
-        "type": "drone_telemetry",
-        "data": data,
-        "is_anomaly": len(anomalies) > 0,
-        "anomalies": anomalies,
-    })
+    await manager.broadcast(
+        {
+            "type": "drone_telemetry",
+            "data": data,
+            "is_anomaly": len(anomalies) > 0,
+            "anomalies": anomalies,
+        }
+    )
 
     return IngestResponse(
         status="acknowledged",
@@ -246,12 +248,14 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
     sensor_history[payload.device_id].append(data)
 
     # Broadcast to real-time WebSockets
-    await manager.broadcast({
-        "type": "sensor_reading",
-        "data": data,
-        "is_anomaly": len(anomalies) > 0,
-        "anomalies": anomalies,
-    })
+    await manager.broadcast(
+        {
+            "type": "sensor_reading",
+            "data": data,
+            "is_anomaly": len(anomalies) > 0,
+            "anomalies": anomalies,
+        }
+    )
 
     return IngestResponse(
         status="acknowledged",
@@ -321,6 +325,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
 
 if __name__ == "__main__":
     import uvicorn
+
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
     uvicorn.run("services.api_gateway.main:app", host=host, port=port, reload=True)

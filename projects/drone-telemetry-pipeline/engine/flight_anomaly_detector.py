@@ -43,12 +43,14 @@ class Geofence:
     min_altitude_m: float = 0.0
     max_altitude_m: float = 130.0  # FAA Part 107 ~120m/400ft ceiling + margin
 
+
 @dataclass
 class PolygonGeofence:
     """
     3D Polyhedral Geofence definition for complex mission corridors and No-Fly Zones.
     Uses Ray-Casting algorithm for 2D horizontal boundary containment and vertical altitude bounds.
     """
+
     name: str = "Mission-Corridor"
     vertices: List[Tuple[float, float]] = field(default_factory=list)  # [(lat, lon), ...]
     min_altitude_m: float = 0.0
@@ -93,9 +95,11 @@ class PolygonGeofence:
             if alt < self.min_altitude_m:
                 return True, f"Drone breached corridor floor ({alt:.1f}m < {self.min_altitude_m}m)"
             if alt > self.max_altitude_m:
-                return True, f"Drone breached corridor ceiling ({alt:.1f}m > {self.max_altitude_m}m)"
+                return (
+                    True,
+                    f"Drone breached corridor ceiling ({alt:.1f}m > {self.max_altitude_m}m)",
+                )
             return False, None
-
 
 
 class CompositeFlightAnomalyDetector:
@@ -121,7 +125,10 @@ class CompositeFlightAnomalyDetector:
         delta_phi = math.radians(lat2 - lat1)
         delta_lambda = math.radians(lon2 - lon1)
 
-        a = math.sin(delta_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
+        a = (
+            math.sin(delta_phi / 2.0) ** 2
+            + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
+        )
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return R * c
 
@@ -147,7 +154,9 @@ class CompositeFlightAnomalyDetector:
         battery_temp = float(telemetry.get("battery_temp_c", 25.0))
 
         # ── 1. Geofence Boundary Check ────────────
-        dist_from_center = self._haversine_distance(self.geofence.center_lat, self.geofence.center_lon, lat, lon)
+        dist_from_center = self._haversine_distance(
+            self.geofence.center_lat, self.geofence.center_lon, lat, lon
+        )
         if dist_from_center > self.geofence.max_radius_meters:
             anomalies.append(
                 FlightAnomaly(
@@ -180,7 +189,11 @@ class CompositeFlightAnomalyDetector:
             if breached:
                 anomalies.append(
                     FlightAnomaly(
-                        anomaly_type="POLYGON_GEOFENCE_BREACH" if not poly.is_keep_out else "NO_FLY_ZONE_INTRUSION",
+                        anomaly_type=(
+                            "POLYGON_GEOFENCE_BREACH"
+                            if not poly.is_keep_out
+                            else "NO_FLY_ZONE_INTRUSION"
+                        ),
                         severity=FlightAnomalySeverity.CRITICAL,
                         metric="poly_containment",
                         observed_value=0.0,
@@ -209,7 +222,11 @@ class CompositeFlightAnomalyDetector:
             anomalies.append(
                 FlightAnomaly(
                     anomaly_type="EXCESSIVE_ATTITUDE_TILT",
-                    severity=FlightAnomalySeverity.CRITICAL if max_tilt > 60.0 else FlightAnomalySeverity.WARNING,
+                    severity=(
+                        FlightAnomalySeverity.CRITICAL
+                        if max_tilt > 60.0
+                        else FlightAnomalySeverity.WARNING
+                    ),
                     metric="attitude_tilt_deg",
                     observed_value=max_tilt,
                     threshold=45.0,

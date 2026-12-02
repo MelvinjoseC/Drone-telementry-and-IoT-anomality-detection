@@ -41,7 +41,9 @@ class HMACAuthManager:
             key_bytes = secret_key.encode("utf-8")
         else:
             # Deterministic key derivation via HMAC-SHA256(Master, DeviceID)
-            key_bytes = hmac.new(self.master_secret, device_id.encode("utf-8"), hashlib.sha256).digest()
+            key_bytes = hmac.new(
+                self.master_secret, device_id.encode("utf-8"), hashlib.sha256
+            ).digest()
         self.device_keys[device_id] = key_bytes
         return key_bytes.hex()
 
@@ -75,7 +77,10 @@ class HMACAuthManager:
         # 1. Anti-replay: Check timestamp drift
         now = int(time.time())
         if abs(now - timestamp) > self.max_drift_seconds:
-            return False, f"Timestamp drift exceeded ({abs(now - timestamp)}s > {self.max_drift_seconds}s)"
+            return (
+                False,
+                f"Timestamp drift exceeded ({abs(now - timestamp)}s > {self.max_drift_seconds}s)",
+            )
 
         # 2. Anti-replay: Check nonce uniqueness
         nonce_id = f"{device_id}:{nonce}"

@@ -33,8 +33,12 @@ class TestSwarmEngine(unittest.TestCase):
 
     def test_critical_proximity_and_advisory(self):
         # Two drones within 8 meters of each other (critical threshold is 12m)
-        self.swarm.update_drone("DRONE-01", lat=37.774900, lon=-122.419400, alt=50.0, vx=0.0, vy=0.0)
-        self.swarm.update_drone("DRONE-02", lat=37.774900, lon=-122.419480, alt=52.0, vx=0.0, vy=0.0)
+        self.swarm.update_drone(
+            "DRONE-01", lat=37.774900, lon=-122.419400, alt=50.0, vx=0.0, vy=0.0
+        )
+        self.swarm.update_drone(
+            "DRONE-02", lat=37.774900, lon=-122.419480, alt=52.0, vx=0.0, vy=0.0
+        )
 
         alerts = self.swarm.evaluate_swarm_airspace()
         self.assertGreaterEqual(len(alerts), 1)

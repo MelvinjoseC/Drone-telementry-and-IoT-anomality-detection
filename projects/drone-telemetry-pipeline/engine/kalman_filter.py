@@ -23,15 +23,15 @@ from typing import List, Optional, Tuple
 
 @dataclass
 class EKFState:
-    x: float = 0.0          # North displacement (meters)
-    y: float = 0.0          # East displacement (meters)
-    z: float = 0.0          # Down / Altitude displacement (meters)
-    vx: float = 0.0         # Velocity North (m/s)
-    vy: float = 0.0         # Velocity East (m/s)
-    vz: float = 0.0         # Velocity Down (m/s)
-    roll: float = 0.0       # Bank angle (radians)
-    pitch: float = 0.0      # Elevation angle (radians)
-    yaw: float = 0.0        # Azimuth / Heading (radians)
+    x: float = 0.0  # North displacement (meters)
+    y: float = 0.0  # East displacement (meters)
+    z: float = 0.0  # Down / Altitude displacement (meters)
+    vx: float = 0.0  # Velocity North (m/s)
+    vy: float = 0.0  # Velocity East (m/s)
+    vz: float = 0.0  # Velocity Down (m/s)
+    roll: float = 0.0  # Bank angle (radians)
+    pitch: float = 0.0  # Elevation angle (radians)
+    yaw: float = 0.0  # Azimuth / Heading (radians)
     timestamp: float = 0.0  # Epoch seconds
     gps_healthy: bool = True
     uncertainty_norm: float = 1.0
@@ -58,10 +58,7 @@ class DroneExtendedKalmanFilter:
         self.last_timestamp: Optional[float] = None
 
         # State error covariance P (9x9 diagonal initialization)
-        self.P = [
-            [10.0 if i == j else 0.0 for j in range(9)]
-            for i in range(9)
-        ]
+        self.P = [[10.0 if i == j else 0.0 for j in range(9)] for i in range(9)]
 
         # Process noise covariance Q
         self.q_pos = 0.05
@@ -69,9 +66,9 @@ class DroneExtendedKalmanFilter:
         self.q_att = 0.01
 
         # Measurement noise covariance R
-        self.r_gps_pos = 2.5     # GPS horizontal error (meters)
-        self.r_gps_alt = 4.0     # GPS vertical error (meters)
-        self.r_baro = 0.8        # Barometer altitude error (meters)
+        self.r_gps_pos = 2.5  # GPS horizontal error (meters)
+        self.r_gps_alt = 4.0  # GPS vertical error (meters)
+        self.r_baro = 0.8  # Barometer altitude error (meters)
 
         # Innovation monitoring
         self.last_innovation: List[float] = [0.0, 0.0, 0.0]
@@ -135,9 +132,9 @@ class DroneExtendedKalmanFilter:
         acc_d = -sp * ax + cp * sr * ay + cp * cr * az - 9.80665
 
         # Position and velocity integration
-        self.state[0] += self.state[3] * dt + 0.5 * acc_n * (dt ** 2)
-        self.state[1] += self.state[4] * dt + 0.5 * acc_e * (dt ** 2)
-        self.state[2] += self.state[5] * dt + 0.5 * acc_d * (dt ** 2)
+        self.state[0] += self.state[3] * dt + 0.5 * acc_n * (dt**2)
+        self.state[1] += self.state[4] * dt + 0.5 * acc_e * (dt**2)
+        self.state[2] += self.state[5] * dt + 0.5 * acc_d * (dt**2)
 
         self.state[3] += acc_n * dt
         self.state[4] += acc_e * dt
@@ -163,7 +160,7 @@ class DroneExtendedKalmanFilter:
         res_z = z_meas - self.state[2]
 
         # Innovation gating (reject outlier jumps > 40m in single step)
-        gate_sq = res_x ** 2 + res_y ** 2
+        gate_sq = res_x**2 + res_y**2
         if gate_sq > 2500.0:  # > 50m jump
             self.gps_lost_counter += 1
             return False  # Rejected as GPS anomaly / spoofing
@@ -171,9 +168,9 @@ class DroneExtendedKalmanFilter:
         self.last_innovation = [res_x, res_y, res_z]
 
         # Kalman gain computation for position states
-        k_x = self.P[0][0] / (self.P[0][0] + (self.r_gps_pos ** 2))
-        k_y = self.P[1][1] / (self.P[1][1] + (self.r_gps_pos ** 2))
-        k_z = self.P[2][2] / (self.P[2][2] + (self.r_gps_alt ** 2))
+        k_x = self.P[0][0] / (self.P[0][0] + (self.r_gps_pos**2))
+        k_y = self.P[1][1] / (self.P[1][1] + (self.r_gps_pos**2))
+        k_z = self.P[2][2] / (self.P[2][2] + (self.r_gps_alt**2))
 
         # Update position states
         self.state[0] += k_x * res_x
@@ -186,9 +183,9 @@ class DroneExtendedKalmanFilter:
         self.state[5] += 0.3 * k_z * res_z
 
         # Update covariance P = (I - K H) P
-        self.P[0][0] *= (1.0 - k_x)
-        self.P[1][1] *= (1.0 - k_y)
-        self.P[2][2] *= (1.0 - k_z)
+        self.P[0][0] *= 1.0 - k_x
+        self.P[1][1] *= 1.0 - k_y
+        self.P[2][2] *= 1.0 - k_z
         self.gps_lost_counter = 0
         return True
 

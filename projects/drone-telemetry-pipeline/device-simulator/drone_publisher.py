@@ -138,7 +138,12 @@ def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
     client.on_publish = on_publish
     client.on_disconnect = on_disconnect
 
-    if use_tls and os.path.exists(ROOT_CA) and os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
+    if (
+        use_tls
+        and os.path.exists(ROOT_CA)
+        and os.path.exists(CERT_FILE)
+        and os.path.exists(KEY_FILE)
+    ):
         logger.info("Enabling mTLS with client certificates")
         client.tls_set(
             ca_certs=ROOT_CA,
@@ -162,8 +167,12 @@ def main() -> None:
         default="none",
         help="Inject fault into flight",
     )
-    parser.add_argument("--interval", type=int, default=SEND_INTERVAL, help="Publish interval in seconds")
-    parser.add_argument("--local", action="store_true", help="Connect to local Mosquitto broker on localhost:1883")
+    parser.add_argument(
+        "--interval", type=int, default=SEND_INTERVAL, help="Publish interval in seconds"
+    )
+    parser.add_argument(
+        "--local", action="store_true", help="Connect to local Mosquitto broker on localhost:1883"
+    )
     args = parser.parse_args()
 
     endpoint = "localhost" if args.local else AWS_IOT_ENDPOINT

@@ -119,8 +119,6 @@ class TestSensorAnomalyEngine(unittest.TestCase):
         self.assertIn("temperature", sensors_flagged)
         self.assertIn("humidity", sensors_flagged)
 
-
-
     def test_isolation_forest_anomaly_detector(self):
         detector = IsolationForestAnomalyDetector(n_trees=30, anomaly_threshold=0.58)
         # Normal reading should not trigger
@@ -134,6 +132,7 @@ class TestSensorAnomalyEngine(unittest.TestCase):
         self.assertIsNotNone(res_outlier)
         self.assertEqual(res_outlier.detector, "IsolationForest")
         self.assertEqual(res_outlier.anomaly_type, "MULTIVARIATE_ISOLATION_OUTLIER")
+
 
 if __name__ == "__main__":
     unittest.main()

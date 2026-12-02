@@ -22,7 +22,9 @@ from telemetry_tracer import SpanContext, TelemetryTracer
 class TestTracing(unittest.TestCase):
 
     def test_root_span_creation_and_attributes(self):
-        span = TelemetryTracer.start_span("ingest_drone_telemetry", attributes={"drone_id": "DRONE-01"})
+        span = TelemetryTracer.start_span(
+            "ingest_drone_telemetry", attributes={"drone_id": "DRONE-01"}
+        )
         self.assertIsNotNone(span.trace_id)
         self.assertIsNotNone(span.span_id)
         self.assertIsNone(span.parent_span_id)

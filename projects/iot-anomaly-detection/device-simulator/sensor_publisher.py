@@ -65,6 +65,7 @@ USE_REAL_SENSOR = False
 if USE_REAL_SENSOR:
     try:
         import Adafruit_DHT
+
         SENSOR = Adafruit_DHT.DHT22
         SENSOR_PIN = 17
     except ImportError:
@@ -133,7 +134,12 @@ def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
 
-    if use_tls and os.path.exists(ROOT_CA) and os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
+    if (
+        use_tls
+        and os.path.exists(ROOT_CA)
+        and os.path.exists(CERT_FILE)
+        and os.path.exists(KEY_FILE)
+    ):
         logger.info("Enabling mTLS with client certificates")
         client.tls_set(
             ca_certs=ROOT_CA,
@@ -150,8 +156,12 @@ def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
 # ── Main ──────────────────────────────────────────
 def main() -> None:
     parser = argparse.ArgumentParser(description="IoT Environmental Sensor Publisher")
-    parser.add_argument("--interval", type=int, default=SEND_INTERVAL, help="Send interval in seconds")
-    parser.add_argument("--local", action="store_true", help="Connect to local Mosquitto on localhost:1883")
+    parser.add_argument(
+        "--interval", type=int, default=SEND_INTERVAL, help="Send interval in seconds"
+    )
+    parser.add_argument(
+        "--local", action="store_true", help="Connect to local Mosquitto on localhost:1883"
+    )
     args = parser.parse_args()
 
     endpoint = "localhost" if args.local else AWS_IOT_ENDPOINT

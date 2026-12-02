@@ -120,8 +120,6 @@ class TestDroneFlightEngine(unittest.TestCase):
         self.assertIn("FREEFALL_UNCONTROLLED_DESCENT", anomaly_types)
         self.assertIn("EXCESSIVE_ATTITUDE_TILT", anomaly_types)
 
-
-
     def test_kalman_filter_prediction_and_gps_update(self):
         ekf = DroneExtendedKalmanFilter(origin_lat=37.7749, origin_lon=-122.4194)
         # Predict forward with small forward acceleration
@@ -140,7 +138,6 @@ class TestDroneFlightEngine(unittest.TestCase):
         # Attempt massive 100km teleportation jump
         rejected = ekf.update_gps(lat=38.7749, lon=-122.4194, alt=100.0)
         self.assertFalse(rejected)  # Must be rejected by innovation gating
-
 
     def test_polygon_geofence_containment_and_breach(self):
         # Define a square flight corridor around SF
@@ -195,7 +192,6 @@ class TestDroneFlightEngine(unittest.TestCase):
         self.assertTrue(breach_intrus)
         self.assertIn("restricted No-Fly Zone", msg)
 
-
     def test_battery_electrochemical_model_and_thermal_runaway(self):
         bat = BatteryElectrochemicalModel(capacity_mah=5000.0, initial_soh=98.5)
         # Normal discharge at 25C, 10A draw
@@ -208,6 +204,7 @@ class TestDroneFlightEngine(unittest.TestCase):
         # High temperature overheating (68C) triggering thermal runaway risk
         _, _, high_risk, _ = bat.compute(soc_pct=50.0, current_a=35.0, temp_c=68.0, dt=1.0)
         self.assertGreater(high_risk, 0.70)
+
 
 if __name__ == "__main__":
     unittest.main()

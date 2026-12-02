@@ -134,16 +134,16 @@ class SwarmCoordinationEngine:
 
                 # Relative position vector r = p2 - p1
                 rx, ry, rz = x2 - x1, y2 - y1, z2 - z1
-                current_dist = math.sqrt(rx ** 2 + ry ** 2 + rz ** 2)
+                current_dist = math.sqrt(rx**2 + ry**2 + rz**2)
 
                 # Relative velocity vector v = v2 - v1
                 rvx, rvy, rvz = v2[0] - v1[0], v2[1] - v1[1], v2[2] - v1[2]
-                rel_speed = math.sqrt(rvx ** 2 + rvy ** 2 + rvz ** 2)
+                rel_speed = math.sqrt(rvx**2 + rvy**2 + rvz**2)
 
                 # Time to Closest Point of Approach (TCPA)
                 # tcpa = - (r . v) / (v . v)
                 dot_rv = rx * rvx + ry * rvy + rz * rvz
-                v_sq = rvx ** 2 + rvy ** 2 + rvz ** 2
+                v_sq = rvx**2 + rvy**2 + rvz**2
 
                 if v_sq > 1e-4 and dot_rv < 0:
                     tcpa = max(0.0, -dot_rv / v_sq)

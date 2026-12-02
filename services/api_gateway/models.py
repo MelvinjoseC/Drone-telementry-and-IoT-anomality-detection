@@ -22,7 +22,9 @@ class DroneTelemetryInput(BaseModel):
     pitch_deg: Optional[float] = Field(0.0, examples=[2.1])
     roll_deg: Optional[float] = Field(0.0, examples=[-1.5])
     yaw_rate_dps: Optional[float] = Field(0.0, examples=[0.0])
-    motor_rpms: Optional[List[float]] = Field(default_factory=list, examples=[[5500.0, 5500.0, 5500.0, 5500.0]])
+    motor_rpms: Optional[List[float]] = Field(
+        default_factory=list, examples=[[5500.0, 5500.0, 5500.0, 5500.0]]
+    )
     battery_pct: float = Field(..., ge=0.0, le=100.0, examples=[85.0])
     battery_voltage_v: Optional[float] = Field(15.2, examples=[15.2])
     battery_current_a: Optional[float] = Field(12.5, examples=[12.5])

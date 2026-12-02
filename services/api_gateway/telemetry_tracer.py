@@ -79,7 +79,9 @@ class TelemetryTracer:
         return f"00-{span.trace_id}-{span.span_id}-01"
 
     @classmethod
-    def extract_w3c_header(cls, header_val: str, name: str = "ingest_child") -> Optional[SpanContext]:
+    def extract_w3c_header(
+        cls, header_val: str, name: str = "ingest_child"
+    ) -> Optional[SpanContext]:
         """Extract W3C traceparent header into child SpanContext."""
         if not header_val:
             return None
@@ -94,7 +96,9 @@ class TelemetryTracer:
         return None
 
     @classmethod
-    def format_log_record(cls, message: str, level: str = "INFO", extra: Optional[Dict[str, Any]] = None) -> str:
+    def format_log_record(
+        cls, message: str, level: str = "INFO", extra: Optional[Dict[str, Any]] = None
+    ) -> str:
         """Format structured JSON log record with distributed trace correlation tags."""
         current = cls.get_current_span()
         record = {

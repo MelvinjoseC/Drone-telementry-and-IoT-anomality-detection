@@ -59,12 +59,12 @@ def cmd_drone_fly(args: argparse.Namespace) -> None:
     print(f"[*] Initializing flight simulation for drone '{args.drone_id}'...")
     print(f"[*] Cruise Speed: {args.speed} km/h | Target Altitude: {args.altitude} m")
     print("-" * 75)
-    print(f"{'SEQ':<5} | {'MODE':<10} | {'ALT(m)':<8} | {'SPD(km/h)':<10} | {'BATT(%)':<8} | {'STATUS':<15}")
+    print(
+        f"{'SEQ':<5} | {'MODE':<10} | {'ALT(m)':<8} | {'SPD(km/h)':<10} | {'BATT(%)':<8} | {'STATUS':<15}"
+    )
     print("-" * 75)
 
-    engine = DronePhysicsEngine(
-        target_altitude=args.altitude, cruise_speed=args.speed
-    )
+    engine = DronePhysicsEngine(target_altitude=args.altitude, cruise_speed=args.speed)
 
     if args.fault and args.fault.upper() != "NONE":
         try:
@@ -96,7 +96,9 @@ def cmd_sensor_stream(args: argparse.Namespace) -> None:
     from anomaly_detector import CompositeAnomalyDetector
 
     detector = CompositeAnomalyDetector()
-    print(f"[*] Streaming synthetic readings for device '{args.device_id}' ({args.count} samples)...")
+    print(
+        f"[*] Streaming synthetic readings for device '{args.device_id}' ({args.count} samples)..."
+    )
     print("-" * 75)
     print(f"{'TIME':<10} | {'TEMP(C)':<10} | {'HUMI(%)':<10} | {'PRESS(hPa)':<12} | {'STATUS'}")
     print("-" * 75)
@@ -163,12 +165,13 @@ def cmd_broker_ping(args: argparse.Namespace) -> None:
         start = time.time()
         s.connect((args.host, args.port))
         latency = (time.time() - start) * 1000.0
-        print(f"[+] SUCCESS: Connected to {args.host}:{args.port} (Round-trip Latency: {latency:.2f}ms)")
+        print(
+            f"[+] SUCCESS: Connected to {args.host}:{args.port} (Round-trip Latency: {latency:.2f}ms)"
+        )
     except Exception as e:
         print(f"[X] Connection to broker failed: {e}")
     finally:
         s.close()
-
 
 
 # ── Command: swarm simulate ───────────────────────
@@ -251,6 +254,7 @@ def cmd_security_audit(args: argparse.Namespace) -> None:
     print("-" * 75)
     print("[+] ALL ZERO-TRUST SECURITY AUDITS PASSED [4/4]")
 
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Drone Fleet & IoT Telemetry Operator CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -260,7 +264,9 @@ def main() -> None:
     p_fly.add_argument("--drone-id", default="DRONE-001", help="Drone Identifier")
     p_fly.add_argument("--altitude", type=float, default=120.0, help="Target Altitude (m)")
     p_fly.add_argument("--speed", type=float, default=45.0, help="Cruise Speed (km/h)")
-    p_fly.add_argument("--steps", type=int, default=15, help="Number of telemetry steps to simulate")
+    p_fly.add_argument(
+        "--steps", type=int, default=15, help="Number of telemetry steps to simulate"
+    )
     p_fly.add_argument("--delay", type=float, default=0.5, help="Delay between steps in seconds")
     p_fly.add_argument(
         "--fault",
@@ -274,7 +280,9 @@ def main() -> None:
     p_sensor.add_argument("--device-id", default="RaspberryPi-Sensor-01", help="Device ID")
     p_sensor.add_argument("--count", type=int, default=15, help="Number of samples to stream")
     p_sensor.add_argument("--delay", type=float, default=0.5, help="Delay between samples")
-    p_sensor.add_argument("--inject-anomalies", action="store_true", help="Inject periodic anomalies")
+    p_sensor.add_argument(
+        "--inject-anomalies", action="store_true", help="Inject periodic anomalies"
+    )
 
     # gateway health
     p_health = subparsers.add_parser("gateway-health", help="Check FastAPI Gateway health")

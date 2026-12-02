@@ -73,7 +73,6 @@ class DroneState:
     remaining_flight_sec: float = 1200.0
 
 
-
 class BatteryElectrochemicalModel:
     """
     Electrochemical Equivalent Circuit Model (Thevenin ECM) for LiPo 4S Flight Batteries.
@@ -94,7 +93,7 @@ class BatteryElectrochemicalModel:
         """
         soc_norm = max(0.0, min(1.0, soc_pct / 100.0))
         # Non-linear 4S open-circuit voltage
-        v_oc = 13.2 + 3.6 * (soc_norm ** 0.5)
+        v_oc = 13.2 + 3.6 * (soc_norm**0.5)
 
         # Internal resistance adjusted for temperature and state of health
         r0 = (self.nominal_r0_mohm * (100.0 / max(self.soh, 50.0))) * (
@@ -119,6 +118,7 @@ class BatteryElectrochemicalModel:
         rft_sec = (remaining_mah / discharge_ma) * 3600.0
 
         return v_term, r0, thermal_risk, rft_sec
+
 
 class DronePhysicsEngine:
     """
@@ -286,7 +286,7 @@ class DronePhysicsEngine:
         # ── Battery Chemical & Thermal Model ──────
         avg_rpm = sum(self.motor_rpms) / 4.0
         throttle_fraction = avg_rpm / 8000.0
-        self.battery_current = 2.0 + (throttle_fraction ** 2) * 35.0
+        self.battery_current = 2.0 + (throttle_fraction**2) * 35.0
 
         drain_rate = (self.battery_current / 5000.0) * 100.0 * (dt / 36.0)
         self.battery_pct = max(self.battery_pct - drain_rate, 0.0)

@@ -23,6 +23,7 @@ class CircuitState(str, Enum):
 
 class CircuitBreakerOpenException(Exception):
     """Raised when an operation is attempted while circuit breaker is in OPEN state."""
+
     pass
 
 
@@ -74,7 +75,10 @@ class CircuitBreaker:
             with self._lock:
                 self.failure_count += 1
                 if self.state in [CircuitState.CLOSED, CircuitState.HALF_OPEN]:
-                    if self.state == CircuitState.HALF_OPEN or self.failure_count >= self.failure_threshold:
+                    if (
+                        self.state == CircuitState.HALF_OPEN
+                        or self.failure_count >= self.failure_threshold
+                    ):
                         self.state = CircuitState.OPEN
                         self.last_state_change = time.time()
             raise

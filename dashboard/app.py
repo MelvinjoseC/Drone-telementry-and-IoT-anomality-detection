@@ -117,32 +117,38 @@ def generate_sample_drone_data(tick: int, fault: str) -> Dict[str, Any]:
     if fault == "GPS_JUMP":
         lat += 0.045
         lon += 0.045
-        anomalies.append({
-            "type": "GEOFENCE_LATERAL_BREACH",
-            "severity": "CRITICAL",
-            "message": "GPS position teleportation breach detected!",
-            "time": datetime.now().strftime("%H:%M:%S"),
-        })
+        anomalies.append(
+            {
+                "type": "GEOFENCE_LATERAL_BREACH",
+                "severity": "CRITICAL",
+                "message": "GPS position teleportation breach detected!",
+                "time": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
     elif fault == "ROTOR_STALL":
         m3 = 0.0
         roll = 38.0
         v_speed = -11.5
         alt = max(alt - 30.0, 5.0)
-        anomalies.append({
-            "type": "FREEFALL_UNCONTROLLED_DESCENT",
-            "severity": "CRITICAL",
-            "message": "Motor 3 Stall - Uncontrolled rapid descent detected (-11.5 m/s)!",
-            "time": datetime.now().strftime("%H:%M:%S"),
-        })
+        anomalies.append(
+            {
+                "type": "FREEFALL_UNCONTROLLED_DESCENT",
+                "severity": "CRITICAL",
+                "message": "Motor 3 Stall - Uncontrolled rapid descent detected (-11.5 m/s)!",
+                "time": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
     elif fault == "BATTERY_RUNAWAY":
         batt_pct = max(batt_pct - 35.0, 5.0)
         batt_temp = 72.0
-        anomalies.append({
-            "type": "BATTERY_THERMAL_OVERHEAT",
-            "severity": "CRITICAL",
-            "message": "Battery core temperature exceeded 70°C! Thermal runaway danger.",
-            "time": datetime.now().strftime("%H:%M:%S"),
-        })
+        anomalies.append(
+            {
+                "type": "BATTERY_THERMAL_OVERHEAT",
+                "severity": "CRITICAL",
+                "message": "Battery core temperature exceeded 70°C! Thermal runaway danger.",
+                "time": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
 
     return {
         "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
@@ -173,20 +179,24 @@ def generate_sample_sensor_data(tick: int) -> Dict[str, Any]:
     # Inject periodic test anomalies
     if tick % 15 == 0 and tick > 0:
         temp = 46.5
-        anomalies.append({
-            "type": "HIGH_TEMPERATURE",
-            "severity": "CRITICAL",
-            "message": "Temperature exceeded critical threshold (46.5°C > 40.0°C)",
-            "time": datetime.now().strftime("%H:%M:%S"),
-        })
+        anomalies.append(
+            {
+                "type": "HIGH_TEMPERATURE",
+                "severity": "CRITICAL",
+                "message": "Temperature exceeded critical threshold (46.5°C > 40.0°C)",
+                "time": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
     elif tick % 22 == 0 and tick > 0:
         humi = 8.2
-        anomalies.append({
-            "type": "LOW_HUMIDITY",
-            "severity": "WARNING",
-            "message": "Humidity dropped below safe threshold (8.2% < 15.0%)",
-            "time": datetime.now().strftime("%H:%M:%S"),
-        })
+        anomalies.append(
+            {
+                "type": "LOW_HUMIDITY",
+                "severity": "WARNING",
+                "message": "Humidity dropped below safe threshold (8.2% < 15.0%)",
+                "time": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
 
     return {
         "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
@@ -254,35 +264,60 @@ if len(st.session_state.anomaly_feed) > 50:
     st.session_state.anomaly_feed = st.session_state.anomaly_feed[:50]
 
 # ── Dashboard Header ──────────────────────────────
-st.markdown('<div class="main-title">🌐 Drone Telemetry & IoT Anomaly Mission Control</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-title">Production Real-Time Flight Analytics, Geofencing, & Multi-Tier Sensor Diagnostics</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="main-title">🌐 Drone Telemetry & IoT Anomaly Mission Control</div>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    '<div class="sub-title">Production Real-Time Flight Analytics, Geofencing, & Multi-Tier Sensor Diagnostics</div>',
+    unsafe_allow_html=True,
+)
 
 # ── KPI Metrics Row ───────────────────────────────
 kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
 
 with kpi1:
-    st.metric("Drone Altitude", f"{drone_sample['altitude_m']} m", delta=f"{drone_sample['vertical_speed_mps']} m/s")
+    st.metric(
+        "Drone Altitude",
+        f"{drone_sample['altitude_m']} m",
+        delta=f"{drone_sample['vertical_speed_mps']} m/s",
+    )
 with kpi2:
     st.metric("Ground Speed", f"{drone_sample['speed_kmh']} km/h", delta="Cruise")
 with kpi3:
-    batt_color = "normal" if drone_sample['battery_pct'] > 25 else "inverse"
-    st.metric("Battery Level", f"{drone_sample['battery_pct']} %", delta=f"{drone_sample['battery_voltage_v']} V")
+    batt_color = "normal" if drone_sample["battery_pct"] > 25 else "inverse"
+    st.metric(
+        "Battery Level",
+        f"{drone_sample['battery_pct']} %",
+        delta=f"{drone_sample['battery_voltage_v']} V",
+    )
 with kpi4:
-    st.metric("Sensor Temp", f"{sensor_sample['temperature']} °C", delta="Normal" if sensor_sample['temperature'] < 40 else "HIGH ALERT")
+    st.metric(
+        "Sensor Temp",
+        f"{sensor_sample['temperature']} °C",
+        delta="Normal" if sensor_sample["temperature"] < 40 else "HIGH ALERT",
+    )
 with kpi5:
-    st.metric("Active Anomalies", len(st.session_state.anomaly_feed), delta="Alert Feed", delta_color="inverse")
+    st.metric(
+        "Active Anomalies",
+        len(st.session_state.anomaly_feed),
+        delta="Alert Feed",
+        delta_color="inverse",
+    )
 
 st.markdown("---")
 
 # ── Tabs Navigation ───────────────────────────────
-tab_drone, tab_3d, tab_swarm, tab_iot, tab_alerts, tab_arch = st.tabs([
-    "🚁 Drone Flight Tracking",
-    "🌐 3D Spatial Trajectory",
-    "🐝 Swarm Proximity Radar",
-    "📊 IoT Environmental Sensors",
-    "🚨 Live Anomaly Triage Center",
-    "🏗️ Pipeline Architecture",
-])
+tab_drone, tab_3d, tab_swarm, tab_iot, tab_alerts, tab_arch = st.tabs(
+    [
+        "🚁 Drone Flight Tracking",
+        "🌐 3D Spatial Trajectory",
+        "🐝 Swarm Proximity Radar",
+        "📊 IoT Environmental Sensors",
+        "🚨 Live Anomaly Triage Center",
+        "🏗️ Pipeline Architecture",
+    ]
+)
 
 # ── TAB 1: Drone Flight Tracking ──────────────────
 with tab_drone:
@@ -315,7 +350,12 @@ with tab_drone:
             go.Bar(
                 x=["Motor 1 (CW)", "Motor 2 (CCW)", "Motor 3 (CW)", "Motor 4 (CCW)"],
                 y=rpms,
-                marker_color=["#00e5ff", "#00e5ff", "#ef4444" if rpms[2] == 0 else "#00e5ff", "#00e5ff"],
+                marker_color=[
+                    "#00e5ff",
+                    "#00e5ff",
+                    "#ef4444" if rpms[2] == 0 else "#00e5ff",
+                    "#00e5ff",
+                ],
             )
         )
         fig_rpm.update_layout(
@@ -336,11 +376,19 @@ with tab_drone:
     st.subheader("📈 Flight Telemetry Profiles")
     t1, t2 = st.columns(2)
     with t1:
-        fig_alt = px.line(df_drone, x="time_str", y="altitude_m", title="Altitude Profile (m)", markers=True)
+        fig_alt = px.line(
+            df_drone, x="time_str", y="altitude_m", title="Altitude Profile (m)", markers=True
+        )
         fig_alt.update_layout(height=260, margin={"r": 10, "t": 35, "l": 10, "b": 10})
         st.plotly_chart(fig_alt, use_container_width=True)
     with t2:
-        fig_batt = px.line(df_drone, x="time_str", y="battery_pct", title="LiPo Battery Discharge Curve (%)", markers=True)
+        fig_batt = px.line(
+            df_drone,
+            x="time_str",
+            y="battery_pct",
+            title="LiPo Battery Discharge Curve (%)",
+            markers=True,
+        )
         fig_batt.update_layout(height=260, margin={"r": 10, "t": 35, "l": 10, "b": 10})
         st.plotly_chart(fig_batt, use_container_width=True)
 
@@ -350,21 +398,23 @@ with tab_3d:
     st.subheader("🌐 3D Mission Flight Corridor & Spatial Path")
     df_3d = pd.DataFrame(st.session_state.drone_history)
     if not df_3d.empty and len(df_3d) > 2:
-        fig_3d = go.Figure(data=[
-            go.Scatter3d(
-                x=df_3d["longitude"],
-                y=df_3d["latitude"],
-                z=df_3d["altitude_m"],
-                mode="lines+markers",
-                marker=dict(
-                    size=4,
-                    color=df_3d["speed_kmh"],
-                    colorscale="Viridis",
-                    colorbar=dict(title="Speed (km/h)"),
-                ),
-                line=dict(color="#00e5ff", width=4),
-            )
-        ])
+        fig_3d = go.Figure(
+            data=[
+                go.Scatter3d(
+                    x=df_3d["longitude"],
+                    y=df_3d["latitude"],
+                    z=df_3d["altitude_m"],
+                    mode="lines+markers",
+                    marker=dict(
+                        size=4,
+                        color=df_3d["speed_kmh"],
+                        colorscale="Viridis",
+                        colorbar=dict(title="Speed (km/h)"),
+                    ),
+                    line=dict(color="#00e5ff", width=4),
+                )
+            ]
+        )
         fig_3d.update_layout(
             scene=dict(
                 xaxis_title="Longitude",
@@ -390,14 +440,16 @@ with tab_swarm:
         swarm_distances = [25.0, 65.0, 15.0, 90.0]
         swarm_names = ["DRONE-BETA", "DRONE-GAMMA", "DRONE-DELTA", "DRONE-EPSILON"]
         fig_radar = go.Figure()
-        fig_radar.add_trace(go.Scatterpolar(
-            r=swarm_distances,
-            theta=swarm_angles,
-            mode="markers+text",
-            text=swarm_names,
-            textposition="top center",
-            marker=dict(size=14, color=["#eab308", "#22c55e", "#ef4444", "#22c55e"]),
-        ))
+        fig_radar.add_trace(
+            go.Scatterpolar(
+                r=swarm_distances,
+                theta=swarm_angles,
+                mode="markers+text",
+                text=swarm_names,
+                textposition="top center",
+                marker=dict(size=14, color=["#eab308", "#22c55e", "#ef4444", "#22c55e"]),
+            )
+        )
         fig_radar.update_layout(
             polar=dict(
                 radialaxis=dict(visible=True, range=[0, 100], title="Distance (m)"),
@@ -424,25 +476,72 @@ with tab_iot:
     with s1:
         if not df_sensor.empty:
             fig_temp = go.Figure()
-            fig_temp.add_trace(go.Scatter(x=df_sensor["time_str"], y=df_sensor["temperature"], mode="lines+markers", name="Temp (°C)", line=dict(color="#f97316")))
-            fig_temp.add_hrect(y0=10, y1=40, fillcolor="rgba(34, 197, 94, 0.15)", line_width=0, annotation_text="Safe Operating Zone", annotation_position="top left")
+            fig_temp.add_trace(
+                go.Scatter(
+                    x=df_sensor["time_str"],
+                    y=df_sensor["temperature"],
+                    mode="lines+markers",
+                    name="Temp (°C)",
+                    line=dict(color="#f97316"),
+                )
+            )
+            fig_temp.add_hrect(
+                y0=10,
+                y1=40,
+                fillcolor="rgba(34, 197, 94, 0.15)",
+                line_width=0,
+                annotation_text="Safe Operating Zone",
+                annotation_position="top left",
+            )
             fig_temp.update_layout(title="Temperature (°C)", yaxis_range=[0, 60], height=320)
             st.plotly_chart(fig_temp, use_container_width=True)
 
     with s2:
         if not df_sensor.empty:
             fig_hum = go.Figure()
-            fig_hum.add_trace(go.Scatter(x=df_sensor["time_str"], y=df_sensor["humidity"], mode="lines+markers", name="Humidity (%)", line=dict(color="#38bdf8")))
-            fig_hum.add_hrect(y0=15, y1=90, fillcolor="rgba(34, 197, 94, 0.15)", line_width=0, annotation_text="Safe Zone", annotation_position="top left")
+            fig_hum.add_trace(
+                go.Scatter(
+                    x=df_sensor["time_str"],
+                    y=df_sensor["humidity"],
+                    mode="lines+markers",
+                    name="Humidity (%)",
+                    line=dict(color="#38bdf8"),
+                )
+            )
+            fig_hum.add_hrect(
+                y0=15,
+                y1=90,
+                fillcolor="rgba(34, 197, 94, 0.15)",
+                line_width=0,
+                annotation_text="Safe Zone",
+                annotation_position="top left",
+            )
             fig_hum.update_layout(title="Relative Humidity (%)", yaxis_range=[0, 100], height=320)
             st.plotly_chart(fig_hum, use_container_width=True)
 
     with s3:
         if not df_sensor.empty:
             fig_press = go.Figure()
-            fig_press.add_trace(go.Scatter(x=df_sensor["time_str"], y=df_sensor["pressure"], mode="lines+markers", name="Pressure (hPa)", line=dict(color="#a855f7")))
-            fig_press.add_hrect(y0=950, y1=1080, fillcolor="rgba(34, 197, 94, 0.15)", line_width=0, annotation_text="Safe Zone", annotation_position="top left")
-            fig_press.update_layout(title="Barometric Pressure (hPa)", yaxis_range=[900, 1150], height=320)
+            fig_press.add_trace(
+                go.Scatter(
+                    x=df_sensor["time_str"],
+                    y=df_sensor["pressure"],
+                    mode="lines+markers",
+                    name="Pressure (hPa)",
+                    line=dict(color="#a855f7"),
+                )
+            )
+            fig_press.add_hrect(
+                y0=950,
+                y1=1080,
+                fillcolor="rgba(34, 197, 94, 0.15)",
+                line_width=0,
+                annotation_text="Safe Zone",
+                annotation_position="top left",
+            )
+            fig_press.update_layout(
+                title="Barometric Pressure (hPa)", yaxis_range=[900, 1150], height=320
+            )
             st.plotly_chart(fig_press, use_container_width=True)
 
 # ── TAB 3: Live Anomaly Incident Feed ─────────────
