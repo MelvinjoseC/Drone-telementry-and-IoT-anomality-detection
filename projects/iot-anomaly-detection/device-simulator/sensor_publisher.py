@@ -13,7 +13,9 @@ import json
 import logging
 import os
 import random
+import signal
 import ssl
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -34,6 +36,15 @@ logger = logging.getLogger("SensorPublisher")
 import importlib.util
 
 import paho.mqtt.client as mqtt
+
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _repo_root not in sys.path:
+    sys.path.append(_repo_root)
+
+try:
+    from telemetry_proto.edge_spool import OfflineTelemetrySpooler
+except ImportError:
+    OfflineTelemetrySpooler = None  # type: ignore[assignment,misc]
 
 _local_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
 if os.path.exists(_local_cfg_path):
@@ -153,6 +164,30 @@ def setup_mqtt(use_tls: bool = True) -> mqtt.Client:
     return client
 
 
+def publish_with_spool(
+    client: mqtt.Client,
+    topic: str,
+    payload: Dict[str, Any],
+    spooler: Optional[Any] = None,
+) -> bool:
+    """Publish sensor JSON payload over MQTT, spooling on failure and flushing backlog on success."""
+    try:
+        info = client.publish(topic, json.dumps(payload), qos=1)
+        rc = getattr(info, "rc", 0)
+        if rc == 0:
+            if spooler is not None and spooler.enabled and spooler.pending_count() > 0:
+                spooler.flush(
+                    lambda t, p: getattr(client.publish(t, json.dumps(p), qos=1), "rc", 0) == 0
+                )
+            return True
+    except Exception as exc:
+        logger.warning(f"Sensor MQTT publish failed, spooling offline: {exc}")
+
+    if spooler is not None and spooler.enabled:
+        spooler.enqueue(topic, payload)
+    return False
+
+
 # ── Main ──────────────────────────────────────────
 def main() -> None:
     parser = argparse.ArgumentParser(description="IoT Environmental Sensor Publisher")
@@ -165,8 +200,20 @@ def main() -> None:
     args = parser.parse_args()
 
     endpoint = "localhost" if args.local else AWS_IOT_ENDPOINT
-    port = 1883 if args.local else 8883
-    use_tls = not args.local
+    port = 1883 if args.local else int(os.environ.get("MQTT_PORT", "8883"))
+    env_tls = os.environ.get("USE_TLS", "true").lower() == "true"
+    use_tls = False if args.local else env_tls
+
+    spooler = OfflineTelemetrySpooler() if OfflineTelemetrySpooler else None
+    running = True
+
+    def _handle_shutdown(signum: int, _frame: Any) -> None:
+        nonlocal running
+        logger.info(f"Received signal {signum}, shutting down sensor publisher...")
+        running = False
+
+    signal.signal(signal.SIGTERM, _handle_shutdown)
+    signal.signal(signal.SIGINT, _handle_shutdown)
 
     logger.info("IoT Anomaly Detection Publisher Starting...")
     logger.info(
@@ -180,27 +227,30 @@ def main() -> None:
         delay = 1
         max_delay = 30
 
-        while not connected:
+        while running and not connected:
             try:
                 logger.info(f"Connecting to broker at {endpoint}:{port}...")
                 client.connect(endpoint, port=port, keepalive=60)
                 connected = True
             except Exception as e:
                 logger.error(f"Connection failed: {e}. Retrying in {delay}s...")
+                reading = read_sensors()
+                if reading is not None and spooler and spooler.enabled:
+                    spooler.enqueue(MQTT_TOPIC, reading)
                 time.sleep(delay)
                 delay = min(delay * 2, max_delay)
 
-        client.loop_start()
+        if connected:
+            client.loop_start()
 
-        while True:
+        while running:
             data = read_sensors()
             if data is None:
                 logger.warning("Sensor read failed, skipping reading")
                 time.sleep(args.interval)
                 continue
 
-            payload_json = json.dumps(data)
-            client.publish(MQTT_TOPIC, payload_json, qos=1)
+            publish_with_spool(client, MQTT_TOPIC, data, spooler=spooler)
 
             logger.info(
                 f"Published reading: Temp={data['temperature']}°C, "
@@ -211,8 +261,11 @@ def main() -> None:
 
     except KeyboardInterrupt:
         logger.info("Stopping publisher...")
-        client.loop_stop()
-        client.disconnect()
+    finally:
+        if hasattr(client, "loop_stop"):
+            client.loop_stop()
+        if hasattr(client, "disconnect"):
+            client.disconnect()
         logger.info("Disconnected cleanly.")
 
 
