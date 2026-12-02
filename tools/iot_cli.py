@@ -47,7 +47,7 @@ except ImportError:
 
 def print_banner() -> None:
     print("=" * 75)
-    print(">> DRONE FLEET & IoT TELEMETRY OPERATOR CLI v2.0 <<")
+    print(">> DRONE FLEET & IoT TELEMETRY OPERATOR CLI v2.6 <<")
     print("=" * 75)
 
 
@@ -238,21 +238,65 @@ def cmd_security_audit(args: argparse.Namespace) -> None:
 
     # 2. Verification
     ok, _ = auth.verify_request(device_id, payload, sig, now, nonce)
-    assert ok, "Verification failed"
+    if not ok:
+        raise RuntimeError("Cryptographic verification failed")
     print("[+] 2. Cryptographic Verification: PASSED (Integrity Confirmed)")
 
     # 3. Anti-replay test
     ok_replay, err = auth.verify_request(device_id, payload, sig, now, nonce)
-    assert not ok_replay, "Replay attack should have been blocked"
+    if ok_replay:
+        raise RuntimeError("Replay attack should have been blocked")
     print(f"[+] 3. Anti-Replay Nonce Duplication Test: BLOCKED ({err})")
 
     # 4. Tampering test
     ok_tamper, err_t = auth.verify_request(device_id, payload + b"_tampered", sig, now, "nonce-2")
-    assert not ok_tamper, "Tampered payload should have been blocked"
+    if ok_tamper:
+        raise RuntimeError("Tampered payload should have been blocked")
     print(f"[+] 4. Payload Tampering Detection Test: BLOCKED ({err_t})")
 
     print("-" * 75)
     print("[+] ALL ZERO-TRUST SECURITY AUDITS PASSED [4/4]")
+
+
+# ── Command: proto bench ──────────────────────────
+def cmd_proto_bench(args: argparse.Namespace) -> None:
+    print_banner()
+    from telemetry_proto.telemetry_codec import TelemetryBinaryCodec
+
+    sample = {
+        "drone_id": "DRONE-BENCH-01",
+        "timestamp_ms": int(time.time() * 1000),
+        "latitude": 37.774929,
+        "longitude": -122.419416,
+        "altitude_m": 120.0,
+        "vertical_speed_mps": 1.2,
+        "speed_kmh": 45.0,
+        "heading_deg": 180.0,
+        "pitch_deg": 2.0,
+        "roll_deg": -1.0,
+        "yaw_rate_dps": 0.5,
+        "motor_rpms": [5500.0, 5510.0, 5495.0, 5505.0],
+        "battery_pct": 85.0,
+        "battery_voltage_v": 15.2,
+        "battery_current_a": 12.5,
+        "battery_temp_c": 32.0,
+        "sequence_number": 1001,
+    }
+    json_size = len(json.dumps(sample).encode("utf-8"))
+    bin_size = len(TelemetryBinaryCodec.encode_drone(sample))
+    savings_pct = ((json_size - bin_size) / json_size) * 100.0
+
+    start = time.perf_counter()
+    for _ in range(args.iterations):
+        buf = TelemetryBinaryCodec.encode_drone(sample)
+        TelemetryBinaryCodec.decode_drone(buf)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    rate = args.iterations / max(elapsed_ms / 1000.0, 1e-6)
+
+    print(f"[*] Binary Codec Benchmark ({args.iterations} encode+decode roundtrips)")
+    print(f"[+] JSON Payload Size   : {json_size} bytes")
+    print(f"[+] Binary Payload Size : {bin_size} bytes ({savings_pct:.1f}% reduction)")
+    print(f"[+] Total Time          : {elapsed_ms:.2f} ms ({rate:,.0f} roundtrips/sec)")
 
 
 def main() -> None:
@@ -302,6 +346,12 @@ def main() -> None:
     # security audit
     subparsers.add_parser("security-audit", help="Run zero-trust security audit")
 
+    # proto bench
+    p_bench = subparsers.add_parser(
+        "proto-bench", help="Benchmark TelemetryBinaryCodec vs JSON payload size and latency"
+    )
+    p_bench.add_argument("--iterations", type=int, default=1000, help="Roundtrip iterations")
+
     args = parser.parse_args()
 
     if args.command == "drone-fly":
@@ -316,6 +366,8 @@ def main() -> None:
         cmd_swarm_simulate(args)
     elif args.command == "security-audit":
         cmd_security_audit(args)
+    elif args.command == "proto-bench":
+        cmd_proto_bench(args)
 
 
 if __name__ == "__main__":
