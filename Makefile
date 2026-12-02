@@ -43,7 +43,9 @@ lint:
 	black --check .
 	isort --check-only .
 	flake8 . --count --max-line-length=120 --statistics
-	mypy projects/ services/ tools/ telemetry_proto/ --ignore-missing-imports
+	mypy services/ tools/ telemetry_proto/ --ignore-missing-imports
+	mypy projects/drone-telemetry-pipeline/ --ignore-missing-imports --explicit-package-bases
+	mypy projects/iot-anomaly-detection/ --ignore-missing-imports --explicit-package-bases
 
 format:
 	black .

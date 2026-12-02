@@ -38,7 +38,10 @@ jobs:
         run: flake8 . --count --max-complexity=15 --max-line-length=120 --statistics
 
       - name: Static Type Checking (Mypy)
-        run: mypy projects/ services/ tools/ telemetry_proto/ --ignore-missing-imports
+        run: |
+          mypy services/ tools/ telemetry_proto/ --ignore-missing-imports
+          mypy projects/drone-telemetry-pipeline/ --ignore-missing-imports --explicit-package-bases
+          mypy projects/iot-anomaly-detection/ --ignore-missing-imports --explicit-package-bases
 
       - name: Bandit SAST Security Vulnerability Scan
         run: bandit -r projects/ services/ tools/ telemetry_proto/ -ll
@@ -65,7 +68,7 @@ jobs:
       - name: Install Runtime & Test Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest pytest-cov httpx fastapi uvicorn pydantic paho-mqtt boto3 python-dotenv pandas plotly streamlit
+          pip install pytest pytest-cov httpx fastapi uvicorn pydantic paho-mqtt boto3 python-dotenv pandas plotly streamlit requests
 
       - name: Execute Full Monorepo Test Suite with Code Coverage
         run: |
