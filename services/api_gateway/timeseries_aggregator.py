@@ -11,7 +11,8 @@ Provides:
 """
 
 import math
-from typing import Dict, List, Tuple
+from collections import defaultdict
+from typing import Any, Dict, List, Tuple
 
 
 class TimeSeriesAggregator:
@@ -107,3 +108,30 @@ class TimeSeriesAggregator:
             "max": round(max_val, 3),
             "stddev": round(stddev, 3),
         }
+
+    @classmethod
+    def rollup_by_window(
+        cls, data: List[Tuple[float, float]], window_seconds: float = 60.0
+    ) -> List[Dict[str, Any]]:
+        """
+        Group (timestamp_sec, value) points into tumbling time buckets
+        and compute summary statistics per window.
+        """
+        if window_seconds <= 0:
+            raise ValueError("window_seconds must be positive")
+        buckets: Dict[float, List[float]] = defaultdict(list)
+        for ts, val in data:
+            bucket_start = math.floor(ts / window_seconds) * window_seconds
+            buckets[bucket_start].append(val)
+
+        rollups: List[Dict[str, Any]] = []
+        for bucket_start in sorted(buckets.keys()):
+            stats = cls.compute_summary_stats(buckets[bucket_start])
+            rollups.append(
+                {
+                    "window_start": bucket_start,
+                    "window_end": bucket_start + window_seconds,
+                    **stats,
+                }
+            )
+        return rollups

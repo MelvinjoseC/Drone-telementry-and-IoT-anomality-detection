@@ -47,6 +47,25 @@ class TestTimeSeriesAggregator(unittest.TestCase):
         self.assertEqual(stats["max"], 50.0)
         self.assertAlmostEqual(stats["stddev"], 14.142, places=2)
 
+    def test_windowed_rollup_aggregation(self):
+        series = [
+            (0.0, 10.0),
+            (15.0, 20.0),
+            (59.0, 30.0),
+            (60.0, 100.0),
+            (75.0, 120.0),
+        ]
+        rollups = TimeSeriesAggregator.rollup_by_window(series, window_seconds=60.0)
+        self.assertEqual(len(rollups), 2)
+        self.assertEqual(rollups[0]["window_start"], 0.0)
+        self.assertEqual(rollups[0]["count"], 3.0)
+        self.assertEqual(rollups[0]["mean"], 20.0)
+        self.assertEqual(rollups[1]["window_start"], 60.0)
+        self.assertEqual(rollups[1]["max"], 120.0)
+
+        with self.assertRaises(ValueError):
+            TimeSeriesAggregator.rollup_by_window(series, window_seconds=0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
