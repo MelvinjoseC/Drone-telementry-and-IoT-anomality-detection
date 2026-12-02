@@ -12,7 +12,7 @@ Protects IoT ingestion infrastructure against:
 from enum import Enum
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Tuple
 
 
 class CircuitState(str, Enum):

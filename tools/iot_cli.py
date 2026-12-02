@@ -222,7 +222,7 @@ def cmd_security_audit(args: argparse.Namespace) -> None:
     print_banner()
     from security import HMACAuthManager
 
-    print(f"[*] Running Zero-Trust HMAC Cryptographic Security Audit...")
+    print("[*] Running Zero-Trust HMAC Cryptographic Security Audit...")
     auth = HMACAuthManager(master_secret="audit-master-2026")
     device_id = "DRONE-SEC-TEST"
     payload = b'{"drone_id": "DRONE-SEC-TEST", "action": "TAKEOFF"}'
@@ -236,7 +236,7 @@ def cmd_security_audit(args: argparse.Namespace) -> None:
     # 2. Verification
     ok, _ = auth.verify_request(device_id, payload, sig, now, nonce)
     assert ok, "Verification failed"
-    print(f"[+] 2. Cryptographic Verification: PASSED (Integrity Confirmed)")
+    print("[+] 2. Cryptographic Verification: PASSED (Integrity Confirmed)")
 
     # 3. Anti-replay test
     ok_replay, err = auth.verify_request(device_id, payload, sig, now, nonce)
@@ -292,7 +292,7 @@ def main() -> None:
     p_swarm.add_argument("--delay", type=float, default=0.2, help="Delay between steps")
 
     # security audit
-    p_sec = subparsers.add_parser("security-audit", help="Run zero-trust security audit")
+    subparsers.add_parser("security-audit", help="Run zero-trust security audit")
 
     args = parser.parse_args()
 

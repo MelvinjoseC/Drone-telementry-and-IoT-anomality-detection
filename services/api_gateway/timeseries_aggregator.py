@@ -10,9 +10,8 @@ Provides:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from collections import defaultdict
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Dict, List, Tuple
 
 
 class TimeSeriesAggregator:

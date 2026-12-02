@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 import math
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 class CollisionSeverity(str, Enum):

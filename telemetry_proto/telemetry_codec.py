@@ -13,7 +13,7 @@ Provides:
 
 import struct
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict
 
 
 class TelemetryBinaryCodec:
