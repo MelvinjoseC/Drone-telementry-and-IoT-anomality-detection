@@ -63,6 +63,9 @@ services:
     environment:
       - AWS_REGION=us-east-1
       - LOG_LEVEL=INFO
+      - ENABLE_RATE_LIMIT=${ENABLE_RATE_LIMIT:-true}
+      - ENABLE_HMAC_AUTH=${ENABLE_HMAC_AUTH:-false}
+      - BROKER_BACKEND=${BROKER_BACKEND:-memory}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
       interval: 15s

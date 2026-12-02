@@ -23,7 +23,8 @@ COPY --from=builder /root/.local /home/appuser/.local
 
 # Copy application files
 COPY projects/iot-anomaly-detection/device-simulator/ ./
-RUN mkdir -p /app/certs && chown -R appuser:appuser /app /home/appuser
+COPY telemetry_proto/ ./telemetry_proto/
+RUN mkdir -p /app/certs /var/spool/telemetry && chown -R appuser:appuser /app /home/appuser /var/spool/telemetry
 
 USER appuser
 

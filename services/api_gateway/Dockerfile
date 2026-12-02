@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY services/api_gateway/ ./services/api_gateway/
 COPY projects/ ./projects/
+COPY telemetry_proto/ ./telemetry_proto/
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser && \
     chown -R appuser:appuser /app
