@@ -5,6 +5,7 @@ Unit tests for Circuit Breaker and Token Bucket Rate Limiter.
 ─────────────────────────────────────────────────────────────────────────────
 """
 
+import asyncio
 import os
 import sys
 import time
@@ -84,6 +85,37 @@ class TestResilience(unittest.TestCase):
         # Wait 0.2s for refill (refill_rate=10 -> +2 tokens)
         time.sleep(0.2)
         self.assertTrue(limiter.acquire(key, 1.0))
+
+    def test_token_bucket_eviction_and_retry_after(self):
+        limiter = TokenBucketRateLimiter(capacity=1.0, refill_rate_per_sec=2.0, max_buckets=3)
+        for i in range(5):
+            limiter.acquire(f"dev-{i}", 1.0)
+        self.assertEqual(len(limiter.buckets), 3)
+        self.assertFalse(limiter.acquire("dev-4", 1.0))
+        self.assertGreater(limiter.retry_after_seconds("dev-4", 1.0), 0.0)
+
+    def test_async_circuit_breaker_and_half_open_reopen(self):
+        cb = CircuitBreaker(failure_threshold=1, recovery_timeout_sec=0.05, success_threshold=1)
+
+        async def fail_coro():
+            raise ValueError("async boom")
+
+        async def ok_coro():
+            return "ok"
+
+        with self.assertRaises(ValueError):
+            asyncio.run(cb.acall(fail_coro))
+        self.assertEqual(cb.state, CircuitState.OPEN)
+
+        time.sleep(0.06)
+        # Failing in HALF_OPEN must immediately re-open the circuit
+        with self.assertRaises(ValueError):
+            asyncio.run(cb.acall(fail_coro))
+        self.assertEqual(cb.state, CircuitState.OPEN)
+
+        time.sleep(0.06)
+        self.assertEqual(asyncio.run(cb.acall(ok_coro)), "ok")
+        self.assertEqual(cb.state, CircuitState.CLOSED)
 
 
 if __name__ == "__main__":
