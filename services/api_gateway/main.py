@@ -26,7 +26,7 @@ from typing import Any, Deque, Dict, List, Set
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 # Add project engine paths to sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -60,6 +60,7 @@ from .models import (
     IngestResponse,
     SensorReadingInput,
 )
+from .resilience import CircuitBreaker, CircuitBreakerOpenException, TokenBucketRateLimiter
 from .telemetry_tracer import TelemetryTracer
 
 # ── Logging ───────────────────────────────────────
@@ -93,6 +94,27 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next: Any) -> Response:
+    """Apply token bucket rate limiting on ingestion and API endpoints."""
+    if os.environ.get(
+        "ENABLE_RATE_LIMIT", "true"
+    ).lower() == "true" and request.url.path.startswith("/api/v1/"):
+        client_key = request.headers.get("X-Device-Id") or (
+            request.client.host if request.client else "anonymous"
+        )
+        if not rate_limiter.acquire(client_key, 1.0):
+            metrics["rate_limited_requests"] += 1
+            retry_after = max(1, int(rate_limiter.retry_after_seconds(client_key, 1.0)))
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Telemetry ingestion rate limit exceeded"},
+                headers={"Retry-After": str(retry_after)},
+            )
+    res: Response = await call_next(request)
+    return res
+
+
+@app.middleware("http")
 async def trace_context_middleware(request: Request, call_next: Any) -> Response:
     """Propagate W3C traceparent spans and attach trace correlation headers."""
     incoming_tp = request.headers.get("traceparent", "")
@@ -119,9 +141,17 @@ metrics = {
     "drone_frames_ingested": 0,
     "sensor_frames_ingested": 0,
     "anomalies_detected": 0,
+    "rate_limited_requests": 0,
 }
 
-# ── Anomaly Detectors ─────────────────────────────
+# ── Resilience & Anomaly Detectors ────────────────
+rate_limiter = TokenBucketRateLimiter(
+    capacity=float(os.environ.get("RATE_LIMIT_CAPACITY", "200")),
+    refill_rate_per_sec=float(os.environ.get("RATE_LIMIT_RPS", "100")),
+)
+detector_circuit = CircuitBreaker(
+    name="anomaly_detector", failure_threshold=5, recovery_timeout_sec=10.0
+)
 flight_detector = CompositeFlightAnomalyDetector() if CompositeFlightAnomalyDetector else None
 sensor_detector = CompositeAnomalyDetector() if CompositeAnomalyDetector else None
 
@@ -187,6 +217,9 @@ async def get_metrics() -> PlainTextResponse:
         "# HELP telemetry_active_websockets Currently connected WebSocket clients.",
         "# TYPE telemetry_active_websockets gauge",
         f"telemetry_active_websockets {len(manager.active_connections)}",
+        "# HELP telemetry_rate_limited_total Total requests rejected by token bucket limiter.",
+        "# TYPE telemetry_rate_limited_total counter",
+        f"telemetry_rate_limited_total {metrics['rate_limited_requests']}",
     ]
     return PlainTextResponse("\n".join(lines), media_type="text/plain")
 
@@ -199,7 +232,10 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
 
     anomalies: List[Dict[str, Any]] = []
     if flight_detector:
-        detected = flight_detector.evaluate(data)
+        try:
+            detected = detector_circuit.call(flight_detector.evaluate, data)
+        except CircuitBreakerOpenException:
+            detected = []
         for a in detected:
             item = {
                 "source": "drone",
@@ -250,7 +286,10 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
 
     anomalies: List[Dict[str, Any]] = []
     if sensor_detector:
-        detected = sensor_detector.analyze(data)
+        try:
+            detected = detector_circuit.call(sensor_detector.analyze, data)
+        except CircuitBreakerOpenException:
+            detected = []
         for a in detected:
             item = {
                 "source": "sensor",
