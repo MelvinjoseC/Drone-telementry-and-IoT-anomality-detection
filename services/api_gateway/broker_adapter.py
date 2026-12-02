@@ -147,17 +147,57 @@ class MQTTBrokerAdapter(TelemetryBrokerAdapter):
         self.connected = False
         self.subscribers: Dict[str, List[Callable[[str, Dict[str, Any]], None]]] = defaultdict(list)
 
+    @staticmethod
+    def _topic_matches(pattern: str, topic: str) -> bool:
+        """Match MQTT topic against subscription pattern supporting '+' and '#' wildcards."""
+        if pattern == topic:
+            return True
+        p_parts = pattern.split("/")
+        t_parts = topic.split("/")
+        for idx, p in enumerate(p_parts):
+            if p == "#":
+                return True
+            if idx >= len(t_parts):
+                return False
+            if p != "+" and p != t_parts[idx]:
+                return False
+        return len(p_parts) == len(t_parts)
+
+    def _on_mqtt_message(self, _client: Any, _userdata: Any, msg: Any) -> None:
+        """Decode incoming MQTT message and dispatch to matching subscribers."""
+        topic = getattr(msg, "topic", "")
+        raw_payload = getattr(msg, "payload", b"{}")
+        try:
+            text = (
+                raw_payload.decode("utf-8") if isinstance(raw_payload, bytes) else str(raw_payload)
+            )
+            decoded = json.loads(text)
+        except Exception as e:
+            logger.error(f"Failed to decode MQTT payload on '{topic}': {e}")
+            return
+
+        for pattern, callbacks in list(self.subscribers.items()):
+            if self._topic_matches(pattern, topic):
+                for cb in callbacks:
+                    try:
+                        cb(topic, decoded)
+                    except Exception as e:
+                        logger.error(f"Subscriber error on '{topic}': {e}")
+
     def connect(self) -> bool:
         if self.client is None:
             try:
                 import paho.mqtt.client as mqtt
 
                 self.client = mqtt.Client()
+                self.client.on_message = self._on_mqtt_message
                 self.client.connect(self.host, self.port, 60)
                 self.client.loop_start()
             except Exception as e:
                 logger.warning(f"MQTT connect error: {e}")
                 return False
+        else:
+            self.client.on_message = self._on_mqtt_message
         self.connected = True
         return True
 
@@ -183,3 +223,68 @@ class MQTTBrokerAdapter(TelemetryBrokerAdapter):
         self.subscribers[channel].append(callback)
         if self.client and hasattr(self.client, "subscribe"):
             self.client.subscribe(channel)
+
+
+class KafkaBrokerAdapter(TelemetryBrokerAdapter):
+    """Adapter for Apache Kafka / Redpanda distributed event streaming."""
+
+    def __init__(
+        self,
+        bootstrap_servers: str = "localhost:9092",
+        producer: Optional[Any] = None,
+    ) -> None:
+        self.bootstrap_servers = bootstrap_servers
+        self.producer = producer
+        self.connected = False
+        self.subscribers: Dict[str, List[Callable[[str, Dict[str, Any]], None]]] = defaultdict(list)
+
+    def connect(self) -> bool:
+        if self.producer is None:
+            try:
+                from kafka import KafkaProducer
+
+                self.producer = KafkaProducer(
+                    bootstrap_servers=self.bootstrap_servers.split(","),
+                    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+                    key_serializer=lambda k: k.encode("utf-8") if k else None,
+                )
+            except Exception as e:
+                logger.warning(f"Failed to instantiate KafkaProducer: {e}")
+                return False
+        self.connected = True
+        return True
+
+    def disconnect(self) -> None:
+        if self.producer and hasattr(self.producer, "close"):
+            self.producer.close()
+        self.connected = False
+
+    def publish(
+        self, channel: str, message: Dict[str, Any], partition_key: Optional[str] = None
+    ) -> bool:
+        if not self.connected or self.producer is None:
+            return False
+        pk = partition_key or str(message.get("drone_id", message.get("device_id", "default_pk")))
+        try:
+            self.producer.send(channel, key=pk, value=message)
+            return True
+        except Exception as e:
+            logger.error(f"Kafka publish error: {e}")
+            return False
+
+    def subscribe(self, channel: str, callback: Callable[[str, Dict[str, Any]], None]) -> None:
+        self.subscribers[channel].append(callback)
+
+
+def create_broker_adapter(backend: str = "memory", **kwargs: Any) -> TelemetryBrokerAdapter:
+    """Factory creating a configured TelemetryBrokerAdapter by backend identifier."""
+    normalized = backend.strip().lower()
+    if normalized == "memory":
+        return InMemoryEventBus()
+    if normalized == "mqtt":
+        return MQTTBrokerAdapter(**kwargs)
+    if normalized == "kafka":
+        return KafkaBrokerAdapter(**kwargs)
+    if normalized == "kinesis":
+        return KinesisBrokerAdapter(**kwargs)
+    raise ValueError(f"Unsupported broker backend: {backend}")
