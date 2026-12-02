@@ -17,6 +17,7 @@ Endpoints:
 """
 
 import logging
+import math
 import os
 import sys
 import time
@@ -52,6 +53,14 @@ try:
     CompositeAnomalyDetector = _SensorDet
 except Exception:
     CompositeAnomalyDetector = None
+
+SwarmCoordinationEngine: Any
+try:
+    from swarm_engine import SwarmCoordinationEngine as _SwarmEngine
+
+    SwarmCoordinationEngine = _SwarmEngine
+except Exception:
+    SwarmCoordinationEngine = None
 
 from .models import (
     DroneTelemetryInput,
@@ -157,6 +166,7 @@ detector_circuit = CircuitBreaker(
 auth_manager = HMACAuthManager()
 flight_detector = CompositeFlightAnomalyDetector() if CompositeFlightAnomalyDetector else None
 sensor_detector = CompositeAnomalyDetector() if CompositeAnomalyDetector else None
+swarm_engine = SwarmCoordinationEngine() if SwarmCoordinationEngine else None
 
 
 async def verify_device_signature(request: Request) -> None:
@@ -287,6 +297,20 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
         drone_history[payload.drone_id] = deque(maxlen=500)
     drone_history[payload.drone_id].append(data)
 
+    # Update swarm airspace state
+    if swarm_engine:
+        speed_mps = float(payload.speed_kmh) / 3.6
+        heading_rad = math.radians(float(payload.heading_deg or 0.0))
+        swarm_engine.update_drone(
+            payload.drone_id,
+            lat=payload.latitude,
+            lon=payload.longitude,
+            alt=payload.altitude_m,
+            vx=speed_mps * math.cos(heading_rad),
+            vy=speed_mps * math.sin(heading_rad),
+            vz=float(payload.vertical_speed_mps or 0.0),
+        )
+
     # Broadcast to real-time WebSockets
     await manager.broadcast(
         {
@@ -391,6 +415,24 @@ async def get_recent_anomalies(limit: int = Query(50, ge=1, le=500)) -> Dict[str
     """Retrieve global recent anomaly alerts feed."""
     items = list(recent_anomalies)[-limit:]
     return {"total_count": len(items), "anomalies": items}
+
+
+@app.get("/api/v1/swarm/status")
+async def get_swarm_status() -> Dict[str, Any]:
+    """Retrieve live 3D swarm spatial grid, separation metrics, and active alerts."""
+    if not swarm_engine:
+        return {"active_drones": 0, "stale_drones": [], "active_spatial_cells": 0, "alerts": []}
+    summary: Dict[str, Any] = swarm_engine.get_swarm_summary()
+    return summary
+
+
+@app.get("/api/v1/swarm/alerts")
+async def get_swarm_alerts() -> Dict[str, Any]:
+    """Evaluate and return current pairwise swarm proximity collision alerts."""
+    if not swarm_engine:
+        return {"count": 0, "alerts": []}
+    summary = swarm_engine.get_swarm_summary()
+    return {"count": len(summary["alerts"]), "alerts": summary["alerts"]}
 
 
 @app.get("/api/v1/security/status")
