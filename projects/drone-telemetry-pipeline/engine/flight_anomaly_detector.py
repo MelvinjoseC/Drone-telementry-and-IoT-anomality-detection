@@ -77,6 +77,31 @@ class PolygonGeofence:
             j = i
         return inside
 
+    @classmethod
+    def from_geojson(
+        cls,
+        name: str,
+        geojson: Dict[str, Any],
+        min_altitude_m: float = 0.0,
+        max_altitude_m: float = 120.0,
+        is_keep_out: bool = False,
+    ) -> "PolygonGeofence":
+        """Construct a PolygonGeofence from a GeoJSON Feature or Polygon geometry."""
+        geom = geojson.get("geometry", geojson)
+        if geom.get("type") != "Polygon":
+            raise ValueError(f"Expected GeoJSON Polygon geometry, got {geom.get('type')}")
+        rings = geom.get("coordinates", [])
+        if not rings or len(rings[0]) < 3:
+            raise ValueError("GeoJSON Polygon exterior ring requires at least 3 coordinates")
+        vertices = [(float(coord[1]), float(coord[0])) for coord in rings[0]]
+        return cls(
+            name=name,
+            vertices=vertices,
+            min_altitude_m=min_altitude_m,
+            max_altitude_m=max_altitude_m,
+            is_keep_out=is_keep_out,
+        )
+
     def evaluate_3d(self, lat: float, lon: float, alt: float) -> Tuple[bool, Optional[str]]:
         """
         Returns (is_breached, reason_message).
@@ -131,6 +156,17 @@ class CompositeFlightAnomalyDetector:
         )
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return R * c
+
+    def add_polygon_geofence(self, geofence: PolygonGeofence) -> None:
+        """Register or replace a 3D polygonal corridor or No-Fly Zone."""
+        self.remove_polygon_geofence(geofence.name)
+        self.polygon_geofences.append(geofence)
+
+    def remove_polygon_geofence(self, name: str) -> bool:
+        """Remove a registered polygon geofence by name."""
+        before = len(self.polygon_geofences)
+        self.polygon_geofences = [g for g in self.polygon_geofences if g.name != name]
+        return len(self.polygon_geofences) < before
 
     def reset(self) -> None:
         """Reset historical tracking state."""
