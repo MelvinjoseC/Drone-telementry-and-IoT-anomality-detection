@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: drone-telemetry-gateway
     app.kubernetes.io/part-of: drone-iot-platform
-    app.kubernetes.io/version: "2.5.0"
+    app.kubernetes.io/version: "2.6.0"
 spec:
   replicas: 2
   strategy:
@@ -28,7 +28,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: gateway
-          image: drone-telemetry-gateway:v2.5.0
+          image: drone-telemetry-gateway:v2.6.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -47,6 +47,14 @@ spec:
               value: "INFO"
             - name: RATE_LIMIT_CAPACITY
               value: "200"
+            - name: RATE_LIMIT_RPS
+              value: "100"
+            - name: ENABLE_RATE_LIMIT
+              value: "true"
+            - name: ENABLE_HMAC_AUTH
+              value: "true"
+            - name: BROKER_BACKEND
+              value: "memory"
           resources:
             requests:
               cpu: 250m
