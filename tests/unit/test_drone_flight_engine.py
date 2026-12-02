@@ -139,6 +139,22 @@ class TestDroneFlightEngine(unittest.TestCase):
         rejected = ekf.update_gps(lat=38.7749, lon=-122.4194, alt=100.0)
         self.assertFalse(rejected)  # Must be rejected by innovation gating
 
+    def test_kalman_filter_barometer_nan_and_reset(self):
+        ekf = DroneExtendedKalmanFilter(origin_lat=37.7749, origin_lon=-122.4194)
+        ekf.update_gps(lat=37.7749, lon=-122.4194, alt=45.0)
+        self.assertTrue(ekf.update_barometer(46.2))
+        lat, lon, alt = ekf.get_geodetic_estimate()
+        self.assertAlmostEqual(lat, 37.7749, places=4)
+        self.assertAlmostEqual(lon, -122.4194, places=4)
+        self.assertGreater(alt, 30.0)
+
+        # NaN inputs must be rejected safely without corrupting filter state
+        self.assertFalse(ekf.update_barometer(float("nan")))
+        self.assertFalse(ekf.update_gps(float("nan"), -122.4194, 45.0))
+        ekf.predict(ax=float("nan"), ay=0.0, az=0.0, p=0.0, q=0.0, r=0.0, dt=0.1)
+        ekf.reset()
+        self.assertEqual(ekf.state, [0.0] * 9)
+
     def test_polygon_geofence_containment_and_breach(self):
         # Define a square flight corridor around SF
         # [ (37.77, -122.42), (37.78, -122.42), (37.78, -122.41), (37.77, -122.41) ]
