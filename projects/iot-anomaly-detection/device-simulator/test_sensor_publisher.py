@@ -21,7 +21,7 @@ class TestSensorPublisher(unittest.TestCase):
         sensor_publisher.USE_REAL_SENSOR = False
         data = sensor_publisher.read_sensors()
 
-        self.assertIsNotNone(data)
+        assert data is not None
         self.assertEqual(data["device_id"], "RaspberryPi-Sensor-01")
         self.assertIn("timestamp", data)
         self.assertIn("temperature", data)
@@ -32,11 +32,11 @@ class TestSensorPublisher(unittest.TestCase):
         self.assertEqual(data["status"], "ok")
 
     def test_read_sensors_anomaly_injection(self):
-        sensor_publisher.read_sensors.tick = 9
+        setattr(sensor_publisher.read_sensors, "tick", 9)
         sensor_publisher.USE_REAL_SENSOR = False
 
         data = sensor_publisher.read_sensors()
-        self.assertIsNotNone(data)
+        assert data is not None
 
         temp = data["temperature"]
         humi = data["humidity"]

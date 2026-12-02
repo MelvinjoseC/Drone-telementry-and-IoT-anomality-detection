@@ -36,15 +36,21 @@ for p in [root_dir, drone_engine_dir, iot_engine_dir]:
     if p not in sys.path:
         sys.path.append(p)
 
+CompositeFlightAnomalyDetector: Any
 try:
-    from flight_anomaly_detector import CompositeFlightAnomalyDetector
-except Exception:
-    CompositeFlightAnomalyDetector = None  # type: ignore
+    from flight_anomaly_detector import CompositeFlightAnomalyDetector as _FlightDet
 
-try:
-    from anomaly_detector import CompositeAnomalyDetector
+    CompositeFlightAnomalyDetector = _FlightDet
 except Exception:
-    CompositeAnomalyDetector = None  # type: ignore
+    CompositeFlightAnomalyDetector = None
+
+CompositeAnomalyDetector: Any
+try:
+    from anomaly_detector import CompositeAnomalyDetector as _SensorDet
+
+    CompositeAnomalyDetector = _SensorDet
+except Exception:
+    CompositeAnomalyDetector = None
 
 from .models import (
     DroneTelemetryInput,

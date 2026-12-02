@@ -51,7 +51,7 @@ from config import (
 try:
     from physics_engine import DronePhysicsEngine, FaultType
 except ImportError:
-    from .physics_engine import DronePhysicsEngine, FaultType
+    from .physics_engine import DronePhysicsEngine, FaultType  # type: ignore[no-redef]
 
 
 # ── Drone Simulator Wrapper ────────────────────────

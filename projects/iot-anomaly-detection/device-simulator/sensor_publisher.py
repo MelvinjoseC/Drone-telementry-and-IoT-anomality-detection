@@ -33,18 +33,19 @@ logger = logging.getLogger("SensorPublisher")
 import paho.mqtt.client as mqtt
 import importlib.util
 
-_local_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.py')
+_local_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
 if os.path.exists(_local_cfg_path):
-    _spec = importlib.util.spec_from_file_location('iot_sensor_config', _local_cfg_path)
-    _cfg_module = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(_cfg_module)
-    AWS_IOT_ENDPOINT = _cfg_module.AWS_IOT_ENDPOINT
-    CERT_FILE = _cfg_module.CERT_FILE
-    DEVICE_NAME = _cfg_module.DEVICE_NAME
-    KEY_FILE = _cfg_module.KEY_FILE
-    MQTT_TOPIC = _cfg_module.MQTT_TOPIC
-    ROOT_CA = _cfg_module.ROOT_CA
-    SEND_INTERVAL = _cfg_module.SEND_INTERVAL
+    _spec = importlib.util.spec_from_file_location("iot_sensor_config", _local_cfg_path)
+    if _spec is not None and _spec.loader is not None:
+        _cfg_module = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_cfg_module)
+        AWS_IOT_ENDPOINT = _cfg_module.AWS_IOT_ENDPOINT
+        CERT_FILE = _cfg_module.CERT_FILE
+        DEVICE_NAME = _cfg_module.DEVICE_NAME
+        KEY_FILE = _cfg_module.KEY_FILE
+        MQTT_TOPIC = _cfg_module.MQTT_TOPIC
+        ROOT_CA = _cfg_module.ROOT_CA
+        SEND_INTERVAL = _cfg_module.SEND_INTERVAL
 else:
     from config import (
         AWS_IOT_ENDPOINT,
@@ -73,7 +74,7 @@ if USE_REAL_SENSOR:
 def read_sensors() -> Optional[Dict[str, Any]]:
     """Read from real hardware OR simulate data with periodic anomalies."""
     tick: int = getattr(read_sensors, "tick", 0) + 1
-    read_sensors.tick = tick
+    setattr(read_sensors, "tick", tick)
 
     if USE_REAL_SENSOR:
         humidity, temperature = Adafruit_DHT.read_retry(SENSOR, SENSOR_PIN)

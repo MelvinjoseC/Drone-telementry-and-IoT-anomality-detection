@@ -186,7 +186,7 @@ def send_alert(data: Dict[str, Any], anomalies: List[Dict[str, Any]]) -> Optiona
         Message=message,
         Subject=subject[:100],  # SNS subject max length constraint
     )
-    message_id = response.get("MessageId", "N/A")
+    message_id = str(response.get("MessageId", "N/A"))
     logger.info(f"SNS alert successfully dispatched: MessageId={message_id}")
     return message_id
 

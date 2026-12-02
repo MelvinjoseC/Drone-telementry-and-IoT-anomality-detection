@@ -12,7 +12,7 @@ try:
         store_reading,
     )
 except ImportError:
-    from .iot_lambda import (
+    from .iot_lambda import (  # type: ignore[no-redef]
         THRESHOLDS,
         build_alert_message,
         detect_anomalies,

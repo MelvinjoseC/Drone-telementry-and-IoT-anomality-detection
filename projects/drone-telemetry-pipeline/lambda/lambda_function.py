@@ -9,7 +9,7 @@ try:
         store_to_s3,
     )
 except ImportError:
-    from .drone_lambda import (
+    from .drone_lambda import (  # type: ignore[no-redef]
         build_s3_key,
         get_s3_client,
         lambda_handler,

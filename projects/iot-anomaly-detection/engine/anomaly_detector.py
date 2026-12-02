@@ -53,7 +53,7 @@ class AnomalyResult:
 class StaticThresholdDetector:
     """Evaluates sensor readings against defined physical safe operating limits."""
 
-    DEFAULT_LIMITS = {
+    DEFAULT_LIMITS: Dict[str, Dict[str, Any]] = {
         "temperature": {
             "warning_min": 10.0,
             "warning_max": 40.0,
@@ -85,9 +85,13 @@ class StaticThresholdDetector:
             return None
 
         lim = self.limits[sensor]
-        unit = lim["unit"]
+        unit = str(lim["unit"])
+        crit_max = float(lim["critical_max"])
+        crit_min = float(lim["critical_min"])
+        warn_max = float(lim["warning_max"])
+        warn_min = float(lim["warning_min"])
 
-        if value > lim["critical_max"]:
+        if value > crit_max:
             return AnomalyResult(
                 sensor=sensor,
                 value=value,
@@ -96,10 +100,10 @@ class StaticThresholdDetector:
                 anomaly_type=f"HIGH_{sensor.upper()}",
                 severity=AnomalySeverity.CRITICAL,
                 score=1.0,
-                description=f"{sensor.capitalize()} ({value}{unit}) exceeded critical maximum limit ({lim['critical_max']}{unit}).",
+                description=f"{sensor.capitalize()} ({value}{unit}) exceeded critical maximum limit ({crit_max}{unit}).",
                 recommendation=f"Immediate thermal/environmental shutdown or isolation required for {sensor}.",
             )
-        elif value < lim["critical_min"]:
+        elif value < crit_min:
             return AnomalyResult(
                 sensor=sensor,
                 value=value,
@@ -108,10 +112,10 @@ class StaticThresholdDetector:
                 anomaly_type=f"LOW_{sensor.upper()}",
                 severity=AnomalySeverity.CRITICAL,
                 score=1.0,
-                description=f"{sensor.capitalize()} ({value}{unit}) fell below critical minimum limit ({lim['critical_min']}{unit}).",
+                description=f"{sensor.capitalize()} ({value}{unit}) fell below critical minimum limit ({crit_min}{unit}).",
                 recommendation=f"Inspect power and sensor line integrity for {sensor}.",
             )
-        elif value > lim["warning_max"]:
+        elif value > warn_max:
             return AnomalyResult(
                 sensor=sensor,
                 value=value,
@@ -120,10 +124,10 @@ class StaticThresholdDetector:
                 anomaly_type=f"HIGH_{sensor.upper()}",
                 severity=AnomalySeverity.WARNING,
                 score=0.75,
-                description=f"{sensor.capitalize()} ({value}{unit}) exceeded warning threshold ({lim['warning_max']}{unit}).",
+                description=f"{sensor.capitalize()} ({value}{unit}) exceeded warning threshold ({warn_max}{unit}).",
                 recommendation=f"Schedule environmental control check for {sensor}.",
             )
-        elif value < lim["warning_min"]:
+        elif value < warn_min:
             return AnomalyResult(
                 sensor=sensor,
                 value=value,
@@ -132,7 +136,7 @@ class StaticThresholdDetector:
                 anomaly_type=f"LOW_{sensor.upper()}",
                 severity=AnomalySeverity.WARNING,
                 score=0.75,
-                description=f"{sensor.capitalize()} ({value}{unit}) fell below warning threshold ({lim['warning_min']}{unit}).",
+                description=f"{sensor.capitalize()} ({value}{unit}) fell below warning threshold ({warn_min}{unit}).",
                 recommendation="Monitor sensor trend closely for persistent deviation.",
             )
 

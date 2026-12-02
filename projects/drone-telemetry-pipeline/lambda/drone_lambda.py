@@ -84,7 +84,7 @@ def process_record(record: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("Missing field: kinesis.data")
 
     raw = base64.b64decode(raw_b64).decode("utf-8")
-    payload = json.loads(raw)
+    payload: Dict[str, Any] = json.loads(raw)
 
     required_fields = [
         "drone_id",
