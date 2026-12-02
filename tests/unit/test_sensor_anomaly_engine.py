@@ -133,6 +133,30 @@ class TestSensorAnomalyEngine(unittest.TestCase):
         self.assertEqual(res_outlier.detector, "IsolationForest")
         self.assertEqual(res_outlier.anomaly_type, "MULTIVARIATE_ISOLATION_OUTLIER")
 
+    def test_isolation_forest_determinism_and_stats(self):
+        d1 = IsolationForestAnomalyDetector(n_trees=20, seed=123)
+        d2 = IsolationForestAnomalyDetector(n_trees=20, seed=123)
+        probe = {"temperature": 26.5, "humidity": 52.0, "pressure": 1012.0}
+        self.assertAlmostEqual(
+            d1.compute_anomaly_score("dev-det", probe),
+            d2.compute_anomaly_score("dev-det", probe),
+            places=6,
+        )
+
+        for i in range(20):
+            d1.evaluate(
+                "dev-det",
+                {
+                    "temperature": 24.0 + (i % 3) * 0.5,
+                    "humidity": 50.0 + (i % 4),
+                    "pressure": 1013.0 + (i % 2),
+                },
+            )
+        stats = d1.get_stats("dev-det")
+        self.assertEqual(stats["samples_recorded"], 20)
+        self.assertTrue(stats["has_custom_forest"])
+        self.assertEqual(stats["forest_sample_size"], 20)
+
 
 if __name__ == "__main__":
     unittest.main()
