@@ -74,7 +74,9 @@ graph TD
 - **Live Anomaly Incident Feed**: Real-time event feed with severity tagging (INFO, WARNING, CRITICAL).
 
 ### 5. 🚀 High-Throughput FastAPI & WebSocket Gateway
-- Direct HTTP ingestion endpoints for hybrid cloud edge nodes.
+- Direct JSON (`POST /api/v1/telemetry/drone`, `/api/v1/telemetry/sensor`) and compact binary (`POST /api/v1/telemetry/binary`) ingestion endpoints.
+- Integrated **W3C TraceContext** (`traceparent` / `X-Trace-Id`), **Token Bucket** rate limiting (`429 Retry-After`), **Circuit Breaker** fault isolation, and optional **Zero-Trust HMAC** device verification (`ENABLE_HMAC_AUTH=true`).
+- Live swarm airspace endpoints (`/api/v1/swarm/status`, `/api/v1/swarm/alerts`), LTTB downsampled history (`?downsample=N`), and statistical `/summary` rollups.
 - Real-time WebSocket broadcasting (`/ws/telemetry`) streaming live updates to connected mission control dashboards.
 - Prometheus metrics endpoint (`/metrics`) and `/healthz` uptime probes.
 - Auto-generated interactive OpenAPI Swagger documentation at `/docs`.
@@ -180,6 +182,9 @@ python tools/iot_cli.py drone-fly --steps 20 --fault rotor_stall
 
 # Stream environmental sensor telemetry with live anomaly alarms
 python tools/iot_cli.py sensor-stream --count 20 --inject-anomalies
+
+# Benchmark TelemetryBinaryCodec vs JSON throughput and payload reduction
+python tools/iot_cli.py proto-bench --iterations 1000
 ```
 
 ---
