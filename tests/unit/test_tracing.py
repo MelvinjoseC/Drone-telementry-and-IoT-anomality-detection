@@ -59,6 +59,31 @@ class TestTracing(unittest.TestCase):
         self.assertEqual(record["span_id"], span.span_id)
         self.assertEqual(record["entity_id"], "DRONE-01")
 
+    def test_w3c_validation_rejects_malformed_headers(self):
+        self.assertIsNone(
+            TelemetryTracer.extract_w3c_header(
+                "00-00000000000000000000000000000000-1234567890abcdef-01"
+            )
+        )
+        self.assertIsNone(TelemetryTracer.extract_w3c_header("00-not-hex-1234-01"))
+        self.assertIsNone(TelemetryTracer.extract_w3c_header("01-abcd-1234-01"))
+
+    def test_scoped_span_nesting_and_error_recording(self):
+        with TelemetryTracer.span("parent_op") as parent:
+            with TelemetryTracer.span("child_op") as child:
+                self.assertEqual(child.trace_id, parent.trace_id)
+                self.assertEqual(child.parent_span_id, parent.span_id)
+                self.assertIs(TelemetryTracer.get_current_span(), child)
+            self.assertIs(TelemetryTracer.get_current_span(), parent)
+            self.assertIsNotNone(child.duration_ms)
+            self.assertEqual(child.status, "OK")
+
+        with self.assertRaises(RuntimeError):
+            with TelemetryTracer.span("failing_op") as err_span:
+                raise RuntimeError("boom")
+        self.assertEqual(err_span.status, "ERROR")
+        self.assertIsNotNone(err_span.duration_ms)
+
 
 if __name__ == "__main__":
     unittest.main()
