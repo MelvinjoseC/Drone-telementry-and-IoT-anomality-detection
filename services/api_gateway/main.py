@@ -24,7 +24,7 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Set
 
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
@@ -61,6 +61,7 @@ from .models import (
     SensorReadingInput,
 )
 from .resilience import CircuitBreaker, CircuitBreakerOpenException, TokenBucketRateLimiter
+from .security import HMACAuthManager
 from .telemetry_tracer import TelemetryTracer
 
 # ── Logging ───────────────────────────────────────
@@ -142,6 +143,7 @@ metrics = {
     "sensor_frames_ingested": 0,
     "anomalies_detected": 0,
     "rate_limited_requests": 0,
+    "auth_failures": 0,
 }
 
 # ── Resilience & Anomaly Detectors ────────────────
@@ -152,8 +154,29 @@ rate_limiter = TokenBucketRateLimiter(
 detector_circuit = CircuitBreaker(
     name="anomaly_detector", failure_threshold=5, recovery_timeout_sec=10.0
 )
+auth_manager = HMACAuthManager()
 flight_detector = CompositeFlightAnomalyDetector() if CompositeFlightAnomalyDetector else None
 sensor_detector = CompositeAnomalyDetector() if CompositeAnomalyDetector else None
+
+
+async def verify_device_signature(request: Request) -> None:
+    """Enforce Zero-Trust HMAC-SHA256 verification when ENABLE_HMAC_AUTH=true."""
+    if os.environ.get("ENABLE_HMAC_AUTH", "false").lower() != "true":
+        return
+    device_id = request.headers.get("X-Device-Id", "")
+    ts_raw = request.headers.get("X-Device-Timestamp", "")
+    nonce = request.headers.get("X-Device-Nonce", "")
+    signature = request.headers.get("X-Device-Signature", "")
+    try:
+        timestamp = int(ts_raw)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Device-Timestamp header")
+
+    body = await request.body()
+    valid, reason = auth_manager.verify_request(device_id, body, signature, timestamp, nonce)
+    if not valid:
+        metrics["auth_failures"] += 1
+        raise HTTPException(status_code=401, detail=reason or "HMAC authentication failed")
 
 
 # ── WebSocket Connection Manager ──────────────────
@@ -224,7 +247,11 @@ async def get_metrics() -> PlainTextResponse:
     return PlainTextResponse("\n".join(lines), media_type="text/plain")
 
 
-@app.post("/api/v1/telemetry/drone", response_model=IngestResponse)
+@app.post(
+    "/api/v1/telemetry/drone",
+    response_model=IngestResponse,
+    dependencies=[Depends(verify_device_signature)],
+)
 async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse:
     """Ingest drone flight telemetry, run safety checks, and broadcast over WebSockets."""
     metrics["drone_frames_ingested"] += 1
@@ -278,7 +305,11 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
     )
 
 
-@app.post("/api/v1/telemetry/sensor", response_model=IngestResponse)
+@app.post(
+    "/api/v1/telemetry/sensor",
+    response_model=IngestResponse,
+    dependencies=[Depends(verify_device_signature)],
+)
 async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse:
     """Ingest IoT sensor telemetry, run multi-tier anomaly detection, and broadcast."""
     metrics["sensor_frames_ingested"] += 1
@@ -360,6 +391,18 @@ async def get_recent_anomalies(limit: int = Query(50, ge=1, le=500)) -> Dict[str
     """Retrieve global recent anomaly alerts feed."""
     items = list(recent_anomalies)[-limit:]
     return {"total_count": len(items), "anomalies": items}
+
+
+@app.get("/api/v1/security/status")
+async def get_security_status() -> Dict[str, Any]:
+    """Return Zero-Trust HMAC security posture and anti-replay cache metrics."""
+    return {
+        "hmac_auth_enabled": os.environ.get("ENABLE_HMAC_AUTH", "false").lower() == "true",
+        "max_drift_seconds": auth_manager.max_drift_seconds,
+        "cached_nonces": len(auth_manager.seen_nonces),
+        "revoked_devices": len(auth_manager.revoked_devices),
+        "auth_failures": metrics["auth_failures"],
+    }
 
 
 @app.post("/api/v1/drones/{drone_id}/fault")
