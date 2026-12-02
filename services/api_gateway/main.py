@@ -23,7 +23,7 @@ import sys
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Any, Deque, Dict, List, Set
+from typing import Any, Deque, Dict, List, Optional, Set
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,6 +72,7 @@ from .models import (
 from .resilience import CircuitBreaker, CircuitBreakerOpenException, TokenBucketRateLimiter
 from .security import HMACAuthManager
 from .telemetry_tracer import TelemetryTracer
+from .timeseries_aggregator import TimeSeriesAggregator
 
 # ── Logging ───────────────────────────────────────
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -389,25 +390,83 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
 
 
 @app.get("/api/v1/drones/{drone_id}/history")
-async def get_drone_history(drone_id: str, limit: int = Query(50, ge=1, le=500)) -> Dict[str, Any]:
-    """Get recent flight trajectory breadcrumbs for a drone."""
+async def get_drone_history(
+    drone_id: str,
+    limit: int = Query(50, ge=1, le=500),
+    downsample: Optional[int] = Query(None, ge=3, le=500),
+) -> Dict[str, Any]:
+    """Get recent flight trajectory breadcrumbs for a drone, with optional LTTB downsampling."""
     if drone_id not in drone_history:
         raise HTTPException(status_code=404, detail=f"Drone '{drone_id}' not found")
 
     items = list(drone_history[drone_id])[-limit:]
+    if downsample is not None and len(items) > downsample:
+        series = [(float(i), float(row.get("altitude_m", 0.0))) for i, row in enumerate(items)]
+        sampled_pts = TimeSeriesAggregator.lttb_downsample(series, downsample)
+        indices = {int(pt[0]) for pt in sampled_pts}
+        items = [items[idx] for idx in sorted(indices) if idx < len(items)]
     return {"drone_id": drone_id, "count": len(items), "history": items}
+
+
+@app.get("/api/v1/drones/{drone_id}/summary")
+async def get_drone_summary(drone_id: str) -> Dict[str, Any]:
+    """Compute statistical rollup summary for a drone's buffered telemetry."""
+    if drone_id not in drone_history:
+        raise HTTPException(status_code=404, detail=f"Drone '{drone_id}' not found")
+    items = list(drone_history[drone_id])
+    return {
+        "drone_id": drone_id,
+        "frames": len(items),
+        "altitude_m": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("altitude_m", 0.0)) for x in items]
+        ),
+        "speed_kmh": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("speed_kmh", 0.0)) for x in items]
+        ),
+        "battery_pct": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("battery_pct", 0.0)) for x in items]
+        ),
+    }
 
 
 @app.get("/api/v1/sensors/{device_id}/history")
 async def get_sensor_history(
-    device_id: str, limit: int = Query(50, ge=1, le=500)
+    device_id: str,
+    limit: int = Query(50, ge=1, le=500),
+    downsample: Optional[int] = Query(None, ge=3, le=500),
 ) -> Dict[str, Any]:
-    """Get recent sensor telemetry readings."""
+    """Get recent sensor telemetry readings, with optional LTTB downsampling."""
     if device_id not in sensor_history:
         raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found")
 
     items = list(sensor_history[device_id])[-limit:]
+    if downsample is not None and len(items) > downsample:
+        series = [(float(i), float(row.get("temperature", 0.0))) for i, row in enumerate(items)]
+        sampled_pts = TimeSeriesAggregator.lttb_downsample(series, downsample)
+        indices = {int(pt[0]) for pt in sampled_pts}
+        items = [items[idx] for idx in sorted(indices) if idx < len(items)]
     return {"device_id": device_id, "count": len(items), "history": items}
+
+
+@app.get("/api/v1/sensors/{device_id}/summary")
+async def get_sensor_summary(device_id: str) -> Dict[str, Any]:
+    """Compute statistical rollup summary for an IoT sensor's buffered readings."""
+    if device_id not in sensor_history:
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found")
+    items = list(sensor_history[device_id])
+    return {
+        "device_id": device_id,
+        "frames": len(items),
+        "temperature": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("temperature", 0.0)) for x in items]
+        ),
+        "humidity": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("humidity", 0.0)) for x in items]
+        ),
+        "pressure": TimeSeriesAggregator.compute_summary_stats(
+            [float(x.get("pressure", 0.0)) for x in items]
+        ),
+    }
 
 
 @app.get("/api/v1/anomalies")
