@@ -41,10 +41,13 @@ _repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..")
 if _repo_root not in sys.path:
     sys.path.append(_repo_root)
 
+OfflineTelemetrySpooler: Any
 try:
-    from telemetry_proto.edge_spool import OfflineTelemetrySpooler
+    from telemetry_proto.edge_spool import OfflineTelemetrySpooler as _EdgeSpooler
+
+    OfflineTelemetrySpooler = _EdgeSpooler
 except ImportError:
-    OfflineTelemetrySpooler = None  # type: ignore[assignment,misc]
+    OfflineTelemetrySpooler = None
 
 _local_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
 if os.path.exists(_local_cfg_path):
