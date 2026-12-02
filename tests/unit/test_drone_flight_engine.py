@@ -223,6 +223,64 @@ class TestDroneFlightEngine(unittest.TestCase):
         _, _, high_risk, _ = bat.compute(soc_pct=50.0, current_a=35.0, temp_c=68.0, dt=1.0)
         self.assertGreater(high_risk, 0.70)
 
+    def test_rotor_imbalance_and_sequence_regression_detection(self):
+        frame_1 = {
+            "drone_id": "DRONE-ROTOR-1",
+            "timestamp": "2026-09-02T09:00:00Z",
+            "latitude": 37.7749,
+            "longitude": -122.4194,
+            "altitude_m": 60.0,
+            "speed_kmh": 30.0,
+            "vertical_speed_mps": -1.0,
+            "pitch_deg": 5.0,
+            "roll_deg": 4.0,
+            "motor_rpms": [5600.0, 5600.0, 0.0, 5600.0],
+            "battery_pct": 80.0,
+            "sequence_number": 10,
+        }
+        anomalies_1 = self.safety_detector.evaluate(frame_1)
+        types_1 = [a.anomaly_type for a in anomalies_1]
+        self.assertIn("ROTOR_RPM_IMBALANCE", types_1)
+
+        # Send stale/replayed sequence number
+        frame_2 = {**frame_1, "motor_rpms": [5500.0, 5500.0, 5500.0, 5500.0], "sequence_number": 9}
+        anomalies_2 = self.safety_detector.evaluate(frame_2)
+        types_2 = [a.anomaly_type for a in anomalies_2]
+        self.assertIn("TELEMETRY_SEQUENCE_REGRESSION", types_2)
+
+    def test_geojson_polygon_loader_and_dynamic_registration(self):
+        geojson = {
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [-122.425, 37.770],
+                        [-122.415, 37.770],
+                        [-122.415, 37.780],
+                        [-122.425, 37.780],
+                        [-122.425, 37.770],
+                    ]
+                ],
+            },
+        }
+        nfz = PolygonGeofence.from_geojson(
+            "GeoJSON-NFZ", geojson, max_altitude_m=150.0, is_keep_out=True
+        )
+        self.safety_detector.add_polygon_geofence(nfz)
+        anomalies = self.safety_detector.evaluate(
+            {
+                "drone_id": "DRONE-NFZ",
+                "latitude": 37.775,
+                "longitude": -122.420,
+                "altitude_m": 50.0,
+                "battery_pct": 90.0,
+            }
+        )
+        self.assertIn("NO_FLY_ZONE_INTRUSION", [a.anomaly_type for a in anomalies])
+        self.assertTrue(self.safety_detector.remove_polygon_geofence("GeoJSON-NFZ"))
+        self.assertFalse(self.safety_detector.remove_polygon_geofence("GeoJSON-NFZ"))
+
 
 if __name__ == "__main__":
     unittest.main()
