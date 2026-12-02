@@ -62,6 +62,15 @@ try:
 except Exception:
     SwarmCoordinationEngine = None
 
+TelemetryBinaryCodec: Any
+try:
+    from telemetry_proto.telemetry_codec import TelemetryBinaryCodec as _BinaryCodec
+
+    TelemetryBinaryCodec = _BinaryCodec
+except Exception:
+    TelemetryBinaryCodec = None
+
+from .broker_adapter import create_broker_adapter
 from .models import (
     DroneTelemetryInput,
     FaultInjectionRequest,
@@ -165,6 +174,8 @@ detector_circuit = CircuitBreaker(
     name="anomaly_detector", failure_threshold=5, recovery_timeout_sec=10.0
 )
 auth_manager = HMACAuthManager()
+broker_adapter = create_broker_adapter(os.environ.get("BROKER_BACKEND", "memory"))
+broker_adapter.connect()
 flight_detector = CompositeFlightAnomalyDetector() if CompositeFlightAnomalyDetector else None
 sensor_detector = CompositeAnomalyDetector() if CompositeAnomalyDetector else None
 swarm_engine = SwarmCoordinationEngine() if SwarmCoordinationEngine else None
@@ -312,7 +323,8 @@ async def ingest_drone_telemetry(payload: DroneTelemetryInput) -> IngestResponse
             vz=float(payload.vertical_speed_mps or 0.0),
         )
 
-    # Broadcast to real-time WebSockets
+    # Publish to telemetry event bus and broadcast to real-time WebSockets
+    broker_adapter.publish("drones/telemetry", data, partition_key=payload.drone_id)
     await manager.broadcast(
         {
             "type": "drone_telemetry",
@@ -371,7 +383,8 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
         sensor_history[payload.device_id] = deque(maxlen=500)
     sensor_history[payload.device_id].append(data)
 
-    # Broadcast to real-time WebSockets
+    # Publish to telemetry event bus and broadcast to real-time WebSockets
+    broker_adapter.publish("sensors/environment", data, partition_key=payload.device_id)
     await manager.broadcast(
         {
             "type": "sensor_reading",
@@ -387,6 +400,30 @@ async def ingest_sensor_telemetry(payload: SensorReadingInput) -> IngestResponse
         is_anomaly=len(anomalies) > 0,
         anomalies=anomalies,
     )
+
+
+@app.post(
+    "/api/v1/telemetry/binary",
+    response_model=IngestResponse,
+    dependencies=[Depends(verify_device_signature)],
+)
+async def ingest_binary_telemetry(request: Request) -> IngestResponse:
+    """Ingest compact binary-encoded drone or sensor frames via TelemetryBinaryCodec."""
+    if TelemetryBinaryCodec is None:
+        raise HTTPException(status_code=501, detail="TelemetryBinaryCodec is unavailable")
+    raw = await request.body()
+    try:
+        kind, decoded = TelemetryBinaryCodec.decode_frame(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid binary telemetry frame: {exc}")
+
+    ts_ms = int(decoded.pop("timestamp_ms", int(time.time() * 1000)))
+    decoded["timestamp"] = (
+        datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    if kind == "drone":
+        return await ingest_drone_telemetry(DroneTelemetryInput(**decoded))
+    return await ingest_sensor_telemetry(SensorReadingInput(**decoded))
 
 
 @app.get("/api/v1/drones/{drone_id}/history")
