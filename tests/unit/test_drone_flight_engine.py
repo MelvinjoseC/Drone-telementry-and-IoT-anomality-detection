@@ -17,14 +17,14 @@ for d in [drone_sim_dir, drone_engine_dir]:
     if d not in sys.path:
         sys.path.append(d)
 
-from kalman_filter import DroneExtendedKalmanFilter, EKFState
 from flight_anomaly_detector import (
     CompositeFlightAnomalyDetector,
     FlightAnomalySeverity,
     Geofence,
     PolygonGeofence,
 )
-from physics_engine import DronePhysicsEngine, FaultType, FlightMode, BatteryElectrochemicalModel
+from kalman_filter import DroneExtendedKalmanFilter, EKFState
+from physics_engine import BatteryElectrochemicalModel, DronePhysicsEngine, FaultType, FlightMode
 
 
 class TestDroneFlightEngine(unittest.TestCase):

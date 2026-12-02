@@ -6,6 +6,7 @@ Pydantic Schemas for Telemetry REST and WebSocket API.
 """
 
 from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 

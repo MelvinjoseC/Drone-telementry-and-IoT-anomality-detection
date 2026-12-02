@@ -18,6 +18,7 @@ mock_boto3.client.return_value = mock_s3_client
 
 import drone_lambda
 
+
 class TestDroneTelemetryLambda(unittest.TestCase):
 
     def setUp(self):

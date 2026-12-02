@@ -20,6 +20,7 @@ mock_boto3.client.return_value = mock_sns_client
 
 import iot_lambda
 
+
 class TestIoTAnomalyLambda(unittest.TestCase):
 
     def setUp(self):

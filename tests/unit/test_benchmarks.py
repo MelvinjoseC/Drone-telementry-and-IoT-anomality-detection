@@ -18,8 +18,8 @@ for p in [root_dir, benchmarks_dir, drone_engine_dir]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from load_generator import AsyncTelemetryLoadGenerator
 from flight_anomaly_detector import CompositeFlightAnomalyDetector
+from load_generator import AsyncTelemetryLoadGenerator
 
 
 class TestBenchmarks(unittest.TestCase):

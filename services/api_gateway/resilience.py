@@ -9,9 +9,9 @@ Protects IoT ingestion infrastructure against:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from enum import Enum
 import threading
 import time
+from enum import Enum
 from typing import Any, Callable, Dict, Tuple
 
 

@@ -11,10 +11,10 @@ Decouples ingestion and streaming pipelines from specific messaging technologies
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from abc import ABC, abstractmethod
-from collections import defaultdict
 import json
 import logging
+from abc import ABC, abstractmethod
+from collections import defaultdict
 from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("TelemetryBroker")

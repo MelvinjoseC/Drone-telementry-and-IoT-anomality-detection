@@ -1,4 +1,5 @@
 import random
+
 """
 anomaly_detector.py
 ─────────────────────────────────────────────────────────────────────────────
@@ -13,10 +14,10 @@ Provides:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-import math
 from typing import Any, Deque, Dict, List, Optional
 
 

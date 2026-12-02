@@ -9,14 +9,15 @@ Author: Melvin Chacko Jose
 """
 
 import argparse
-from datetime import datetime, timezone
 import json
 import logging
 import os
 import random
 import ssl
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -30,8 +31,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("SensorPublisher")
 
-import paho.mqtt.client as mqtt
 import importlib.util
+
+import paho.mqtt.client as mqtt
 
 _local_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
 if os.path.exists(_local_cfg_path):

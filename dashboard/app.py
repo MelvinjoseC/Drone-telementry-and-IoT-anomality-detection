@@ -12,11 +12,12 @@ Features:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from datetime import datetime, timezone
 import math
 import random
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go

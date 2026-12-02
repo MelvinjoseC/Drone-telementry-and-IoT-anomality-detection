@@ -12,10 +12,10 @@ Simulates:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from dataclasses import dataclass
-from enum import Enum
 import math
 import random
+from dataclasses import dataclass
+from enum import Enum
 from typing import List, Tuple
 
 

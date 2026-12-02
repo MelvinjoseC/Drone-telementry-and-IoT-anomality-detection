@@ -10,10 +10,10 @@ Protects ingestion endpoints against:
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from collections import deque
 import hashlib
 import hmac
 import time
+from collections import deque
 from typing import Dict, Optional, Set, Tuple
 
 

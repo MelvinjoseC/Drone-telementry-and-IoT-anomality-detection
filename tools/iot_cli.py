@@ -13,13 +13,13 @@ Commands:
 """
 
 import argparse
-from datetime import datetime, timezone
 import json
 import os
 import random
 import socket
 import sys
 import time
+from datetime import datetime, timezone
 
 # Ensure safe terminal encoding on Windows
 if hasattr(sys.stdout, "reconfigure"):
@@ -174,8 +174,8 @@ def cmd_broker_ping(args: argparse.Namespace) -> None:
 # ── Command: swarm simulate ───────────────────────
 def cmd_swarm_simulate(args: argparse.Namespace) -> None:
     print_banner()
-    from swarm_engine import SwarmCoordinationEngine
     from physics_engine import DronePhysicsEngine
+    from swarm_engine import SwarmCoordinationEngine
 
     print(f"[*] Initializing multi-agent drone swarm ({args.count} drones)...")
     swarm = SwarmCoordinationEngine(warning_distance_m=30.0, critical_distance_m=12.0)

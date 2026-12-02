@@ -18,10 +18,10 @@ from anomaly_detector import (
     AnomalySeverity,
     CompositeAnomalyDetector,
     EWMADriftDetector,
+    IsolationForestAnomalyDetector,
     RateOfChangeDetector,
     StaticThresholdDetector,
     ZScoreAnomalyDetector,
-    IsolationForestAnomalyDetector,
 )
 
 
