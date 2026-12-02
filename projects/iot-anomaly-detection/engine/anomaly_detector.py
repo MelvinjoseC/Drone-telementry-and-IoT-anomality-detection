@@ -336,13 +336,17 @@ class IsolationForestAnomalyDetector:
         subsample_size: int = 64,
         anomaly_threshold: float = 0.60,
         min_samples_to_train: int = 15,
+        seed: Optional[int] = 42,
     ) -> None:
         self.n_trees = n_trees
         self.subsample_size = subsample_size
         self.anomaly_threshold = anomaly_threshold
         self.min_samples_to_train = min_samples_to_train
+        self.seed = seed
+        self._rng = random.Random(seed)  # nosec B311
         self.history: Dict[str, Deque[Dict[str, float]]] = {}
         self.trees: Dict[str, List[IsolationTreeNode]] = {}
+        self.forest_sample_sizes: Dict[str, int] = {}
         self._init_default_priors()
 
     def _init_default_priors(self) -> None:
@@ -351,9 +355,9 @@ class IsolationForestAnomalyDetector:
         for _ in range(30):
             priors.append(
                 {
-                    "temperature": 25.0 + random.uniform(-4.0, 4.0),
-                    "humidity": 50.0 + random.uniform(-10.0, 10.0),
-                    "pressure": 1013.25 + random.uniform(-5.0, 5.0),
+                    "temperature": 25.0 + self._rng.uniform(-4.0, 4.0),
+                    "humidity": 50.0 + self._rng.uniform(-10.0, 10.0),
+                    "pressure": 1013.25 + self._rng.uniform(-5.0, 5.0),
                 }
             )
         self._build_forest("default", priors)
@@ -380,10 +384,10 @@ class IsolationForestAnomalyDetector:
         if not valid_feats:
             return IsolationTreeNode(size=n)
 
-        feat = random.choice(valid_feats)
+        feat = self._rng.choice(valid_feats)
         min_v = min(d[feat] for d in data)
         max_v = max(d[feat] for d in data)
-        split_val = random.uniform(min_v, max_v)
+        split_val = self._rng.uniform(min_v, max_v)
 
         left_data = [d for d in data if d[feat] < split_val]
         right_data = [d for d in data if d[feat] >= split_val]
@@ -409,15 +413,13 @@ class IsolationForestAnomalyDetector:
             return
 
         trees: List[IsolationTreeNode] = []
-        max_depth = int(math.ceil(math.log2(max(self.subsample_size, 2))))
+        sample_size = min(len(data), self.subsample_size)
+        max_depth = int(math.ceil(math.log2(max(sample_size, 2))))
         for _ in range(self.n_trees):
-            sample = (
-                random.sample(data, min(len(data), self.subsample_size))
-                if len(data) > self.subsample_size
-                else list(data)
-            )
+            sample = self._rng.sample(data, sample_size) if len(data) > sample_size else list(data)
             trees.append(self._build_tree(sample, 0, max_depth))
         self.trees[device_id] = trees
+        self.forest_sample_sizes[device_id] = sample_size
 
     def _path_length(
         self, node: IsolationTreeNode, vector: Dict[str, float], current_depth: int = 0
@@ -432,13 +434,25 @@ class IsolationForestAnomalyDetector:
 
     def compute_anomaly_score(self, device_id: str, vector: Dict[str, float]) -> float:
         """Compute the Isolation Forest anomaly score between 0.0 (normal) and 1.0 (anomalous)."""
-        trees = self.trees.get(device_id) or self.trees.get("default", [])
+        forest_key = device_id if device_id in self.trees else "default"
+        trees = self.trees.get(forest_key, [])
         if not trees:
             return 0.0
         avg_path = sum(self._path_length(t, vector) for t in trees) / len(trees)
-        c = self._c_factor(self.subsample_size)
+        sample_size = self.forest_sample_sizes.get(forest_key, self.subsample_size)
+        c = self._c_factor(sample_size)
         score = 2.0 ** (-avg_path / c) if c > 0 else 0.0
         return score
+
+    def get_stats(self, device_id: str) -> Dict[str, Any]:
+        """Return training and forest diagnostics for a specific device."""
+        forest_key = device_id if device_id in self.trees else "default"
+        return {
+            "device_id": device_id,
+            "samples_recorded": len(self.history.get(device_id, ())),
+            "has_custom_forest": device_id in self.trees,
+            "forest_sample_size": self.forest_sample_sizes.get(forest_key, 0),
+        }
 
     def evaluate(self, device_id: str, vector: Dict[str, float]) -> Optional[AnomalyResult]:
         """Record reading, re-tune forest when sufficient history exists, and detect multivariate anomalies."""
@@ -471,6 +485,8 @@ class IsolationForestAnomalyDetector:
     def reset(self) -> None:
         self.history.clear()
         self.trees.clear()
+        self.forest_sample_sizes.clear()
+        self._rng = random.Random(self.seed)  # nosec B311
         self._init_default_priors()
 
 
